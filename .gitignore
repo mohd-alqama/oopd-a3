@@ -1,0 +1,14 @@
+# Compiled files
+*.o
+*.out
+*.exe
+
+# Build directory
+build/
+
+# Debug files
+*.gch
+*.dSYM/
+
+# Temporary files
+*.tmp
