@@ -5,7 +5,6 @@
 #include "grid.hpp"
 #include "random.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -37,18 +36,16 @@ private:
 
     bool lockdown_active_ = false;
 
-    std::size_t count_state(const Grid& grid, State state) const {
-        std::size_t count = 0;
-
-        for (std::size_t row = 0; row < grid.size(); ++row) {
-            for (std::size_t col = 0; col < grid.size(); ++col) {
-                if (grid.at(row, col).state == state) {
-                    ++count;
-                }
-            }
-        }
-
-        return count;
+    // Add the statistics from one chunk to another.
+    static void add_statistics(
+        Statistics& total,
+        const Statistics& partial
+    ) {
+        total.susceptible += partial.susceptible;
+        total.infected += partial.infected;
+        total.recovered += partial.recovered;
+        total.vaccinated += partial.vaccinated;
+        total.dead += partial.dead;
     }
 
 public:
@@ -108,14 +105,31 @@ public:
         return current_;
     }
 
+    // Count the population in the current grid.
     Statistics get_statistics() const {
         Statistics stats;
 
-        stats.susceptible = count_state(current_, State::Susceptible);
-        stats.infected = count_state(current_, State::Infected);
-        stats.recovered = count_state(current_, State::Recovered);
-        stats.vaccinated = count_state(current_, State::Vaccinated);
-        stats.dead = count_state(current_, State::Dead);
+        for (std::size_t row = 0; row < current_.size(); ++row) {
+            for (std::size_t col = 0; col < current_.size(); ++col) {
+                switch (current_.at(row, col).state) {
+                    case State::Susceptible:
+                        ++stats.susceptible;
+                        break;
+                    case State::Infected:
+                        ++stats.infected;
+                        break;
+                    case State::Recovered:
+                        ++stats.recovered;
+                        break;
+                    case State::Vaccinated:
+                        ++stats.vaccinated;
+                        break;
+                    case State::Dead:
+                        ++stats.dead;
+                        break;
+                }
+            }
+        }
 
         return stats;
     }
@@ -151,15 +165,27 @@ public:
         }
     }
 
-    Statistics simulate_day(
+    // Update a rectangular section of the grid.
+    //
+    // Row and column end positions are exclusive.
+    // This function reads current_ and writes next_.
+    // It does not swap the grids.
+    Statistics update_chunk(
+        std::size_t row_begin,
+        std::size_t row_end,
+        std::size_t col_begin,
+        std::size_t col_end,
         std::uint64_t day,
         double beta_eff
     ) {
-        if (beta_eff < 0.0 || beta_eff > 1.0) {
-            throw std::invalid_argument("Invalid effective beta");
-        }
-
         const std::size_t n = current_.size();
+
+        if (row_begin > row_end || row_end > n ||
+            col_begin > col_end || col_end > n) {
+            throw std::out_of_range(
+                "Invalid chunk boundaries"
+            );
+        }
 
         double infection_probability[9];
 
@@ -170,8 +196,8 @@ public:
 
         Statistics stats;
 
-        for (std::size_t row = 0; row < n; ++row) {
-            for (std::size_t col = 0; col < n; ++col) {
+        for (std::size_t row = row_begin; row < row_end; ++row) {
+            for (std::size_t col = col_begin; col < col_end; ++col) {
                 const Person& person = current_.at(row, col);
                 Person& next_person = next_.at(row, col);
 
@@ -224,16 +250,9 @@ public:
                         next_person = person;
                         break;
                 }
-            }
-        }
 
-        // Swap the grids after updating every cell.
-        std::swap(current_, next_);
-
-        // Count the states in the new current grid.
-        for (std::size_t row = 0; row < n; ++row) {
-            for (std::size_t col = 0; col < n; ++col) {
-                switch (current_.at(row, col).state) {
+                // Count the state written into the next grid.
+                switch (next_person.state) {
                     case State::Susceptible:
                         ++stats.susceptible;
                         break;
@@ -252,6 +271,30 @@ public:
                 }
             }
         }
+
+        return stats;
+    }
+
+    // Sequential simulation: process the entire grid as one chunk.
+    Statistics simulate_day(
+        std::uint64_t day,
+        double beta_eff
+    ) {
+        if (beta_eff < 0.0 || beta_eff > 1.0) {
+            throw std::invalid_argument("Invalid effective beta");
+        }
+
+        const std::size_t n = current_.size();
+
+        Statistics stats = update_chunk(
+            0, n,
+            0, n,
+            day,
+            beta_eff
+        );
+
+        // Swap only after the entire grid has been updated.
+        std::swap(current_, next_);
 
         return stats;
     }
