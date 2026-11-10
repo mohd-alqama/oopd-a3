@@ -421,3 +421,122 @@ The following correctness checks have been performed:
 6. **Completion:** All pending asynchronous tasks completed successfully, with no reported write failures.
 7. **Deterministic results:** Blocking and asynchronous simulations with identical parameters produced identical CSV files, including grid checksums.
 8. **Compilation:** The project compiles using C++17 with `-Wall -Wextra -Wpedantic`.
+
+## 9. Part C2 — Asynchronous Parameter Sweep
+
+**Status: Completed**
+
+Part C2 extends the simulation by running multiple independent simulations asynchronously. Each simulation uses a different combination of transmission probability, vaccination fraction and random seed.
+
+### Implemented Features
+
+- Configurable lists of transmission probabilities (`beta`).
+- Configurable lists of vaccination fractions.
+- Configurable random seeds.
+- Automatic generation of all parameter combinations.
+- Independent simulation state for every run.
+- Asynchronous execution using `std::async`.
+- Configurable maximum number of concurrent simulations.
+- Collection of results as simulations finish.
+- Progress reporting after each completed or failed run.
+- CSV output containing one summary row per completed simulation.
+- Configurable time limit for the parameter sweep.
+- Stopping the launch of new simulations when the time limit expires.
+- Waiting for already-running simulations to finish.
+- Reporting of completed, failed and missing runs.
+
+### Sweep Parameters
+
+The following command-line options configure the parameter sweep:
+
+| Option | Description |
+|---|---|
+| `--sweep` | Enable parameter sweep mode. |
+| `--sweep-betas LIST` | Comma-separated transmission probability values. |
+| `--sweep-vaccinations LIST` | Comma-separated vaccination fractions. |
+| `--sweep-seeds LIST` | Comma-separated random seeds. |
+| `--max-concurrent-runs N` | Maximum number of simulations running concurrently. |
+| `--time-limit SECONDS` | Maximum time allowed for launching simulations. Zero means no time limit. |
+| `--sweep-output FILE` | CSV file used to store simulation summaries. |
+
+The default sweep uses:
+
+- Beta values: `0.04, 0.08, 0.12`
+- Vaccination fractions: `0.0, 0.2, 0.4`
+- Random seeds: `42, 43, 44`
+- Maximum concurrent simulations: `2`
+
+This produces 27 independent simulations.
+
+### Simulation Summary Metrics
+
+Each completed simulation produces the following metrics:
+
+| Metric | Description |
+|---|---|
+| `run_id` | Unique identifier assigned to the parameter combination. |
+| `beta` | Transmission probability used in the simulation. |
+| `vaccination` | Initial vaccination fraction. |
+| `seed` | Random seed used for reproducibility. |
+| `peak_infected_fraction` | Highest daily infected population divided by the total population. |
+| `peak_day` | Simulation day on which the peak infected fraction occurs. |
+| `total_infected` | Final infected + recovered + dead population, representing everyone infected during the run. |
+| `total_deaths` | Final dead population. |
+| `days_simulated` | Number of simulation days actually completed. |
+
+### Asynchronous Execution
+
+Every parameter combination is submitted as an independent asynchronous task.
+
+Each task creates its own grid and simulation object. This keeps the simulations independent and prevents them from modifying shared simulation state.
+
+The program limits the number of simultaneously running tasks using `--max-concurrent-runs`.
+
+When a task finishes, its future is collected, its summary is written to the results CSV, and progress is displayed.
+
+### Completion Order
+
+Results are written as simulations finish rather than being sorted by their original submission order.
+
+Consequently, the CSV `run_id` values may not appear in numerical order. This demonstrates that the program collects completed asynchronous tasks without requiring earlier-submitted tasks to finish first.
+
+### Time-Limit Behaviour
+
+The `--time-limit` option limits how long the program continues launching new simulations.
+
+When the time limit expires:
+
+1. No additional simulations are started.
+2. Simulations that are already running are allowed to finish.
+3. Completed results are written to the CSV.
+4. Runs that were never started are reported as missing.
+
+The program does not forcibly terminate simulations that are already running.
+
+### Example Command
+
+Run the default 27-combination parameter sweep:
+
+```bash
+./build/pandemic --sweep \
+    --size 100 \
+    --days 30 \
+    --initial-infected 10 \
+    --infectious-days 5 \
+    --max-concurrent-runs 2 \
+    --sweep-output results/csv/part_c2_sweep.csv
+```
+
+### Part C2 Verification
+
+The following correctness checks have been performed:
+
+1. **Basic asynchronous execution:** Two independent simulations completed successfully and produced two CSV result rows.
+2. **CSV structure:** The output contains the expected nine columns and one result row per completed simulation.
+3. **Concurrency limit:** The parameter sweep was tested with a maximum of two concurrent simulations.
+4. **Time-limit handling:** A 27-run sweep with a one-second time limit completed four simulations, failed zero simulations and correctly reported 23 runs as missing.
+5. **Active-task completion:** Simulations already running when the time limit expired were allowed to finish.
+6. **Completion-order collection:** Results were recorded as asynchronous tasks completed, rather than being forced into submission order.
+7. **Full parameter sweep:** All 27 combinations completed successfully, with zero failures and zero missing runs.
+8. **Final CSV verification:** The full sweep CSV contained 28 lines: one header and 27 result rows.
+9. **Compilation:** The project compiles using C++17 with `-Wall -Wextra -Wpedantic`.

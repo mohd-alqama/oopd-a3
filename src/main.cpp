@@ -6,6 +6,7 @@
 #include "thread_pool.hpp"
 #include "snapshot_writer.hpp"
 #include "snapshot_manager.hpp"
+#include "sweep_runner.hpp"
 
 #include <exception>
 #include <filesystem>
@@ -16,14 +17,22 @@
 
 int main(int argc, char* argv[]) {
     try {
+        // Step 1: Read command-line arguments.
         Config config = parse_arguments(argc, argv);
 
+        // Display help if requested.
         if (config.help) {
             print_help();
             return 0;
         }
 
-        // Step 1: Create and initialize the grid.
+        // Part C2: Run independent parameter sweep when requested.
+        // This must happen before creating the normal simulation.
+        if (config.sweep) {
+            return run_parameter_sweep(config);
+        }
+
+        // Step 2: Create and initialize the grid.
         Grid initial_grid(config.size);
 
         Initialization::initialize(
@@ -33,7 +42,7 @@ int main(int argc, char* argv[]) {
             config.seed
         );
 
-        // Step 2: Create the simulation.
+        // Step 3: Create the simulation.
         Simulation simulation(
             initial_grid,
             config.seed,
@@ -46,14 +55,14 @@ int main(int argc, char* argv[]) {
             config.lockdown_off
         );
 
-        // Step 3: Create a thread pool only when requested.
+        // Step 4: Create a thread pool only when requested.
         std::unique_ptr<ThreadPool> pool;
 
         if (config.mode == "thread-pool") {
             pool = std::make_unique<ThreadPool>(config.threads);
         }
 
-        // Step 4: Prepare snapshot output directory.
+        // Step 5: Prepare snapshot output directory.
         std::unique_ptr<SnapshotManager> snapshot_manager;
 
         if (config.snapshot_every > 0) {
@@ -69,7 +78,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        // Step 5: Open the CSV output file.
+        // Step 6: Open the CSV output file.
         CSVWriter csv(config.output);
 
         std::cout << "Pandemic Simulation Started\n";
@@ -87,6 +96,7 @@ int main(int argc, char* argv[]) {
             std::cout << "Block divisions: "
                       << config.chunks << " x "
                       << config.chunks << '\n';
+
             std::cout << "Total block threads: "
                       << config.chunks * config.chunks << '\n';
         }
@@ -97,8 +107,10 @@ int main(int argc, char* argv[]) {
         else if (config.mode == "thread-pool") {
             std::cout << "Pool worker threads: "
                       << config.threads << '\n';
+
             std::cout << "Number of chunks: "
                       << config.chunks << '\n';
+
             std::cout << "Partition strategy: "
                       << config.strategy << '\n';
         }
@@ -108,19 +120,23 @@ int main(int argc, char* argv[]) {
         if (config.snapshot_every > 0) {
             std::cout << "Snapshot interval: every "
                       << config.snapshot_every << " days\n";
+
             std::cout << "Snapshot mode: "
                       << config.snapshot_mode << '\n';
+
             std::cout << "Snapshot directory: "
                       << config.snapshot_dir << '\n';
+
             std::cout << "Maximum pending writes: "
                       << config.max_pending_writes << '\n';
+
             std::cout << "I/O latency: "
                       << config.io_latency_ms << " ms\n";
         }
 
         std::cout << '\n';
 
-        // Step 6: Record the initial population (Day 0).
+        // Step 7: Record the initial population (Day 0).
         Statistics statistics = simulation.get_statistics();
 
         csv.write_day(
@@ -138,7 +154,7 @@ int main(int argc, char* argv[]) {
                   << " | D: " << statistics.dead
                   << '\n';
 
-        // Step 7: Simulate each day.
+        // Step 8: Simulate each day.
         for (std::size_t day = 1; day <= config.days; ++day) {
             const double beta_eff = simulation.effective_beta();
 
@@ -231,11 +247,12 @@ int main(int argc, char* argv[]) {
                 std::cout
                     << "\nSimulation stopped early: "
                     << "no infected people remain.\n";
+
                 break;
             }
         }
 
-        // Step 8: Wait for all asynchronous snapshot writes.
+        // Step 9: Wait for all asynchronous snapshot writes.
         if (snapshot_manager) {
             std::cout << "\nWaiting for pending snapshot writes...\n";
 

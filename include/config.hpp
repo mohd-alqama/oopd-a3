@@ -49,6 +49,15 @@ struct Config {
     std::size_t max_pending_writes = 2;
     std::size_t io_latency_ms = 0;
 
+    // Part C2: Independent parameter sweep settings.
+    bool sweep = false;
+    std::string sweep_betas = "0.04,0.08,0.12";
+    std::string sweep_vaccinations = "0.0,0.2,0.4";
+    std::string sweep_seeds = "42,43,44";
+    std::size_t max_concurrent_runs = 2;
+    std::size_t time_limit_seconds = 0;
+    std::string sweep_output = "results/csv/part_c2_sweep.csv";
+
     bool help = false;
 };
 
@@ -84,6 +93,15 @@ inline void print_help() {
         << "  --snapshot-dir DIR       Directory for snapshot images\n"
         << "  --max-pending-writes Q   Maximum pending asynchronous writes\n"
         << "  --io-latency MS          Artificial delay per image write\n"
+        << "\n"
+        << "Part C2: Parameter Sweep Options:\n"
+        << "  --sweep                  Run independent parameter sweep\n"
+        << "  --sweep-betas LIST       Comma-separated beta values\n"
+        << "  --sweep-vaccinations LIST Comma-separated vaccination rates\n"
+        << "  --sweep-seeds LIST       Comma-separated random seeds\n"
+        << "  --max-concurrent-runs N  Maximum simultaneous simulations\n"
+        << "  --time-limit SECONDS     Sweep time limit (0 = unlimited)\n"
+        << "  --sweep-output FILE      Sweep results CSV file\n"
         << "\n"
         << "  --help                   Show this help message\n";
 }
@@ -164,6 +182,7 @@ inline Config parse_arguments(int argc, char* argv[]) {
         else if (argument == "--output") {
             config.output = get_value();
         }
+
         // Part C1: Snapshot arguments.
         else if (argument == "--snapshot-every") {
             config.snapshot_every = std::stoull(get_value());
@@ -179,6 +198,29 @@ inline Config parse_arguments(int argc, char* argv[]) {
         }
         else if (argument == "--io-latency") {
             config.io_latency_ms = std::stoull(get_value());
+        }
+
+        // Part C2: Parameter sweep arguments.
+        else if (argument == "--sweep") {
+            config.sweep = true;
+        }
+        else if (argument == "--sweep-betas") {
+            config.sweep_betas = get_value();
+        }
+        else if (argument == "--sweep-vaccinations") {
+            config.sweep_vaccinations = get_value();
+        }
+        else if (argument == "--sweep-seeds") {
+            config.sweep_seeds = get_value();
+        }
+        else if (argument == "--max-concurrent-runs") {
+            config.max_concurrent_runs = std::stoull(get_value());
+        }
+        else if (argument == "--time-limit") {
+            config.time_limit_seconds = std::stoull(get_value());
+        }
+        else if (argument == "--sweep-output") {
+            config.sweep_output = get_value();
         }
         else {
             throw std::invalid_argument(
@@ -261,6 +303,13 @@ inline Config parse_arguments(int argc, char* argv[]) {
         config.max_pending_writes == 0) {
         throw std::invalid_argument(
             "Maximum pending writes must be greater than zero in async mode"
+        );
+    }
+
+    // Part C2: Validate sweep concurrency.
+    if (config.max_concurrent_runs == 0) {
+        throw std::invalid_argument(
+            "Maximum concurrent runs must be greater than zero"
         );
     }
 
