@@ -3,106 +3,171 @@
 #include "initialization.hpp"
 #include "simulation.hpp"
 #include "csv_writer.hpp"
+#include "thread_pool.hpp"
 
-#include <cstdint>
 #include <exception>
 #include <iostream>
-#include <utility>
+#include <memory>
+#include <stdexcept>
 
 int main(int argc, char* argv[]) {
     try {
-        // 1. Read command-line configuration.
         Config config = parse_arguments(argc, argv);
 
-        if (config.show_help) {
+        if (config.help) {
             print_help();
             return 0;
         }
 
-        // 2. Create the population grid.
-        Grid grid(config.grid_size);
+        // Step 1: Create and initialize the grid.
+        Grid initial_grid(config.size);
 
-        // 3. Initialise vaccination and infections.
         Initialization::initialize(
-            grid,
-            config.vaccination,
-            config.initially_infected,
+            initial_grid,
+            config.vaccination_rate,
+            config.initial_infected,
             config.seed
         );
 
-        // 4. Create the simulation.
+        // Step 2: Create the simulation.
         Simulation simulation(
-            std::move(grid),
+            initial_grid,
             config.seed,
             config.infectious_days,
-            config.mortality,
+            config.mu,
             config.beta,
-            config.mask,
+            config.mask_factor,
             config.lockdown_factor,
             config.lockdown_on,
             config.lockdown_off
         );
 
-        // 5. Open the CSV output file.
-        CSVWriter csv(config.output);
+        // Step 3: Create a thread pool only when requested.
+        std::unique_ptr<ThreadPool> pool;
 
-        std::cout << "Pandemic simulation started.\n";
-        std::cout << "Grid size: " << config.grid_size
-                  << " x " << config.grid_size << '\n';
-
-        if (config.fixed_days) {
-            std::cout << "Fixed-duration mode: enabled\n";
+        if (config.mode == "thread-pool") {
+            pool = std::make_unique<ThreadPool>(config.threads);
         }
 
-        // 6. Record initial population as Day 0.
-        Statistics stats = simulation.get_statistics();
+        // Step 4: Open the CSV output file.
+        CSVWriter csv(config.output);
+
+        std::cout << "Pandemic Simulation Started\n";
+        std::cout << "Grid size: " << config.size
+                  << " x " << config.size << '\n';
+        std::cout << "Maximum days: " << config.days << '\n';
+        std::cout << "Random seed: " << config.seed << '\n';
+        std::cout << "Mode: " << config.mode << '\n';
+
+        if (config.mode == "thread-per-day") {
+            std::cout << "Row-strip chunks: "
+                      << config.chunks << '\n';
+        }
+        else if (config.mode == "thread-blocks") {
+            std::cout << "Block divisions: "
+                      << config.chunks << " x "
+                      << config.chunks << '\n';
+            std::cout << "Total block threads: "
+                      << config.chunks * config.chunks << '\n';
+        }
+        else if (config.mode == "thread-interleaved") {
+            std::cout << "Interleaved row threads: "
+                      << config.chunks << '\n';
+        }
+        else if (config.mode == "thread-pool") {
+            std::cout << "Pool worker threads: "
+                      << config.threads << '\n';
+            std::cout << "Number of chunks: "
+                      << config.chunks << '\n';
+            std::cout << "Partition strategy: "
+                      << config.strategy << '\n';
+        }
+
+        std::cout << "Output file: " << config.output << "\n\n";
+
+        // Step 5: Record the initial population (Day 0).
+        Statistics statistics = simulation.get_statistics();
 
         csv.write_day(
             0,
-            stats,
+            statistics,
             simulation.effective_beta(),
             simulation.get_grid()
         );
 
         std::cout << "Day 0"
-                  << " S=" << stats.susceptible
-                  << " I=" << stats.infected
-                  << " R=" << stats.recovered
-                  << " V=" << stats.vaccinated
-                  << " D=" << stats.dead << '\n';
+                  << " | S: " << statistics.susceptible
+                  << " | I: " << statistics.infected
+                  << " | R: " << statistics.recovered
+                  << " | V: " << statistics.vaccinated
+                  << " | D: " << statistics.dead
+                  << '\n';
 
-        // 7. Simulate day by day.
-        for (std::uint64_t day = 1;
-             day <= config.max_days;
-             ++day) {
-
-            // Use the effective beta determined by previous day's totals.
+        // Step 6: Simulate each day.
+        for (std::size_t day = 1; day <= config.days; ++day) {
             const double beta_eff = simulation.effective_beta();
 
-            stats = simulation.simulate_day(day, beta_eff);
+            if (config.mode == "thread-per-day") {
+                statistics = simulation.simulate_day_threaded(
+                    day,
+                    beta_eff,
+                    config.chunks
+                );
+            }
+            else if (config.mode == "thread-blocks") {
+                statistics = simulation.simulate_day_blocked(
+                    day,
+                    beta_eff,
+                    config.chunks
+                );
+            }
+            else if (config.mode == "thread-interleaved") {
+                statistics = simulation.simulate_day_interleaved(
+                    day,
+                    beta_eff,
+                    config.chunks
+                );
+            }
+            else if (config.mode == "thread-pool") {
+                statistics = simulation.simulate_day_pool(
+                    day,
+                    beta_eff,
+                    config.chunks,
+                    *pool,
+                    config.strategy
+                );
+            }
+            else {
+                statistics = simulation.simulate_day(
+                    day,
+                    beta_eff
+                );
+            }
 
-            // Save the day's statistics and grid checksum.
+            // Record today's results.
             csv.write_day(
                 day,
-                stats,
+                statistics,
                 beta_eff,
                 simulation.get_grid()
             );
 
             std::cout << "Day " << day
-                      << " S=" << stats.susceptible
-                      << " I=" << stats.infected
-                      << " R=" << stats.recovered
-                      << " V=" << stats.vaccinated
-                      << " D=" << stats.dead
-                      << " beta_eff=" << beta_eff << '\n';
+                      << " | S: " << statistics.susceptible
+                      << " | I: " << statistics.infected
+                      << " | R: " << statistics.recovered
+                      << " | V: " << statistics.vaccinated
+                      << " | D: " << statistics.dead
+                      << '\n';
 
-            // Decide whether lockdown applies from tomorrow.
-            simulation.update_lockdown(stats);
+            // Update lockdown for the next day.
+            simulation.update_lockdown(statistics);
 
-            // Stop early only when fixed-duration mode is disabled.
-            if (stats.infected == 0 && !config.fixed_days) {
-                std::cout << "Epidemic ended.\n";
+            // Stop early if the infection has disappeared.
+            if (!config.fixed_days && statistics.infected == 0) {
+                std::cout
+                    << "\nSimulation stopped early: "
+                    << "no infected people remain.\n";
                 break;
             }
         }
@@ -110,10 +175,10 @@ int main(int argc, char* argv[]) {
         std::cout << "\nSimulation completed.\n";
         std::cout << "CSV saved to: " << config.output << '\n';
 
-    } catch (const std::exception& error) {
+        return 0;
+    }
+    catch (const std::exception& error) {
         std::cerr << "Error: " << error.what() << '\n';
         return 1;
     }
-
-    return 0;
 }

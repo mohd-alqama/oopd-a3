@@ -1,5 +1,7 @@
+
 CXX = g++
-CXXFLAGS = -std=c++17 -Wall -Wextra -Wpedantic -O2
+CXXFLAGS = -std=c++17 -Wall -Wextra -Wpedantic -O2 -pthread
+
 TARGET = build/pandemic
 SOURCE = src/main.cpp
 

@@ -220,3 +220,102 @@ The following correctness checks have been performed:
 5. **Compilation:** The project compiles using C++17 with `-Wall -Wextra -Wpedantic`.
 
 ---
+
+
+## 7. Part B — Threaded Simulation
+
+**Status: Completed**
+
+Part B extends the sequential pandemic simulation with parallel execution using C++ threads and a persistent thread pool.
+
+### Implemented Features
+
+- Thread-per-day parallel simulation.
+- Persistent thread-pool implementation.
+- Configurable number of worker threads.
+- Row-strip partitioning.
+- Square-block partitioning.
+- Interleaved-row partitioning.
+- Configurable number of simulation chunks.
+- Multiple tasks distributed among persistent worker threads.
+- Double-buffered grid updates for safe parallel execution.
+- Independent local population statistics collected by each thread or task.
+- Thread joining and future-based task completion.
+- Deterministic random number generation across all parallel execution modes.
+- CSV output and grid checksum comparison for parallel verification.
+
+### Double-Buffering Approach
+
+The simulation uses two grids:
+
+- **Current grid:** Read-only during a simulation day.
+- **Next grid:** Each thread or task writes only to its assigned cells.
+
+Every worker reads the current grid to determine the next state of its assigned cells. It does not modify neighbouring cells in the current grid.
+
+After all workers complete their assigned work, their local statistics are combined and the current and next grids are swapped.
+
+This prevents data races caused by simultaneous updates to neighbouring cells.
+
+### Thread-Per-Day Execution
+
+Threads are created for each simulation day.
+
+The grid is divided into chunks, and each thread processes its assigned portion.
+
+Three partitioning strategies are supported:
+
+- **Row strips:** The grid is divided into horizontal strips.
+- **Square blocks:** The grid is divided into smaller rectangular blocks.
+- **Interleaved rows:** Each thread processes rows separated by the number of threads.
+
+All threads are joined before the grids are swapped and the next simulation day begins.
+
+### Persistent Thread Pool
+
+A persistent thread pool is implemented to avoid repeatedly creating and destroying worker threads.
+
+The pool creates a fixed number of worker threads once and reuses them throughout the simulation.
+
+Tasks are submitted to the pool for each simulation day. Available workers retrieve and execute these tasks.
+
+The main thread waits for all task futures to complete, combines their local statistics and swaps the grids.
+
+The number of tasks can be greater than the number of worker threads.
+
+The thread pool supports all three partitioning strategies: row strips, square blocks and interleaved rows.
+
+### Thread-Pool Synchronization
+
+The thread pool uses a mutex and condition variable to coordinate access to its shared task queue.
+
+- The mutex protects the task queue and stopping flag.
+- The condition variable allows idle workers to wait for available tasks.
+- Tasks are removed from the queue while holding the mutex and executed after releasing it.
+- Futures allow the main thread to wait for task completion and retrieve results.
+
+These synchronization mechanisms are used only for thread-pool queue management. The simulation grid does not require locks or atomic operations because each worker writes only to its assigned cells in the next grid.
+
+### Deterministic Parallel Execution
+
+The deterministic random number generation method from Part A is reused in all parallel execution modes.
+
+Random values depend on:
+
+- Random seed
+- Simulation day
+- Cell index
+- Random stream
+
+This ensures that simulation results do not depend on which worker executes a task or the order in which tasks are completed.
+
+### Part B Verification
+
+The following correctness checks have been performed:
+
+1. **Thread-per-day correctness:** Row-strip, square-block and interleaved-row modes produce identical CSV results to the sequential simulation.
+2. **Thread-pool correctness:** All three partitioning strategies produce identical CSV results to the sequential simulation.
+3. **Worker-count independence:** Results remain identical with 1, 2, 3, 4, 7, 8 and 16 workers.
+4. **CSV comparison:** Complete CSV files, including grid checksums, are compared against the sequential reference.
+5. **Automated testing:** All 42 Part B correctness tests passed.
+6. **Compilation:** The project compiles using C++17 with `-Wall -Wextra -Wpedantic`.

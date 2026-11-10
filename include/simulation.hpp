@@ -4,12 +4,17 @@
 
 #include "grid.hpp"
 #include "random.hpp"
+#include "thread_pool.hpp"
 
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <stdexcept>
+#include <string>
+#include <thread>
 #include <utility>
+#include <vector>
 
 struct Statistics {
     std::size_t susceptible = 0;
@@ -36,7 +41,7 @@ private:
 
     bool lockdown_active_ = false;
 
-    // Add the statistics from one chunk to another.
+    // Add statistics from one chunk to another.
     static void add_statistics(
         Statistics& total,
         const Statistics& partial
@@ -115,15 +120,19 @@ public:
                     case State::Susceptible:
                         ++stats.susceptible;
                         break;
+
                     case State::Infected:
                         ++stats.infected;
                         break;
+
                     case State::Recovered:
                         ++stats.recovered;
                         break;
+
                     case State::Vaccinated:
                         ++stats.vaccinated;
                         break;
+
                     case State::Dead:
                         ++stats.dead;
                         break;
@@ -134,6 +143,7 @@ public:
         return stats;
     }
 
+    // Calculate the effective transmission probability.
     double effective_beta() const {
         double result = beta_ * mask_factor_;
 
@@ -168,8 +178,8 @@ public:
     // Update a rectangular section of the grid.
     //
     // Row and column end positions are exclusive.
-    // This function reads current_ and writes next_.
-    // It does not swap the grids.
+    // Reads from current_ and writes to next_.
+    // Does not swap the grids.
     Statistics update_chunk(
         std::size_t row_begin,
         std::size_t row_end,
@@ -218,6 +228,7 @@ public:
                         } else {
                             next_person = person;
                         }
+
                         break;
                     }
 
@@ -241,6 +252,7 @@ public:
                             next_person.state = State::Infected;
                             next_person.infected_days = new_counter;
                         }
+
                         break;
                     }
 
@@ -256,15 +268,19 @@ public:
                     case State::Susceptible:
                         ++stats.susceptible;
                         break;
+
                     case State::Infected:
                         ++stats.infected;
                         break;
+
                     case State::Recovered:
                         ++stats.recovered;
                         break;
+
                     case State::Vaccinated:
                         ++stats.vaccinated;
                         break;
+
                     case State::Dead:
                         ++stats.dead;
                         break;
@@ -293,10 +309,398 @@ public:
             beta_eff
         );
 
-        // Swap only after the entire grid has been updated.
+        // Swap after the entire grid has been updated.
         std::swap(current_, next_);
 
         return stats;
+    }
+
+    // Thread-per-day simulation using horizontal row strips.
+    Statistics simulate_day_threaded(
+        std::uint64_t day,
+        double beta_eff,
+        std::size_t chunks
+    ) {
+        if (beta_eff < 0.0 || beta_eff > 1.0) {
+            throw std::invalid_argument("Invalid effective beta");
+        }
+
+        if (chunks == 0) {
+            throw std::invalid_argument(
+                "Number of chunks must be greater than zero"
+            );
+        }
+
+        const std::size_t n = current_.size();
+
+        const std::size_t task_count =
+            (chunks < n) ? chunks : n;
+
+        std::vector<std::thread> workers;
+        std::vector<Statistics> partial_stats(task_count);
+
+        workers.reserve(task_count);
+
+        // Create one thread for each row strip.
+        for (std::size_t i = 0; i < task_count; ++i) {
+            const std::size_t row_begin =
+                i * n / task_count;
+
+            const std::size_t row_end =
+                (i + 1) * n / task_count;
+
+            workers.emplace_back(
+                [this, &partial_stats, i,
+                 row_begin, row_end, day, beta_eff]() {
+
+                    partial_stats[i] = update_chunk(
+                        row_begin,
+                        row_end,
+                        0,
+                        current_.size(),
+                        day,
+                        beta_eff
+                    );
+                }
+            );
+        }
+
+        // Wait for every thread to finish.
+        for (std::thread& worker : workers) {
+            worker.join();
+        }
+
+        // Combine local statistics.
+        Statistics total_stats;
+
+        for (const Statistics& partial : partial_stats) {
+            add_statistics(total_stats, partial);
+        }
+
+        // Swap only after all threads have finished.
+        std::swap(current_, next_);
+
+        return total_stats;
+    }
+
+    // Thread-per-day simulation using square-block partitioning.
+    Statistics simulate_day_blocked(
+        std::uint64_t day,
+        double beta_eff,
+        std::size_t chunks
+    ) {
+        if (beta_eff < 0.0 || beta_eff > 1.0) {
+            throw std::invalid_argument("Invalid effective beta");
+        }
+
+        if (chunks == 0) {
+            throw std::invalid_argument(
+                "Number of chunks must be greater than zero"
+            );
+        }
+
+        const std::size_t n = current_.size();
+
+        const std::size_t divisions =
+            (chunks < n) ? chunks : n;
+
+        const std::size_t task_count =
+            divisions * divisions;
+
+        std::vector<std::thread> workers;
+        std::vector<Statistics> partial_stats(task_count);
+
+        workers.reserve(task_count);
+
+        // Create one thread for each square block.
+        for (std::size_t block_row = 0;
+             block_row < divisions;
+             ++block_row) {
+
+            for (std::size_t block_col = 0;
+                 block_col < divisions;
+                 ++block_col) {
+
+                const std::size_t row_begin =
+                    block_row * n / divisions;
+
+                const std::size_t row_end =
+                    (block_row + 1) * n / divisions;
+
+                const std::size_t col_begin =
+                    block_col * n / divisions;
+
+                const std::size_t col_end =
+                    (block_col + 1) * n / divisions;
+
+                const std::size_t task_index =
+                    block_row * divisions + block_col;
+
+                workers.emplace_back(
+                    [this, &partial_stats, task_index,
+                     row_begin, row_end, col_begin, col_end,
+                     day, beta_eff]() {
+
+                        partial_stats[task_index] = update_chunk(
+                            row_begin,
+                            row_end,
+                            col_begin,
+                            col_end,
+                            day,
+                            beta_eff
+                        );
+                    }
+                );
+            }
+        }
+
+        // Wait for every block thread to finish.
+        for (std::thread& worker : workers) {
+            worker.join();
+        }
+
+        // Combine statistics from all blocks.
+        Statistics total_stats;
+
+        for (const Statistics& partial : partial_stats) {
+            add_statistics(total_stats, partial);
+        }
+
+        // Swap only after all threads have finished.
+        std::swap(current_, next_);
+
+        return total_stats;
+    }
+
+    // Thread-per-day simulation using interleaved row partitioning.
+    // Thread i processes rows i, i + T, i + 2T, and so on.
+    Statistics simulate_day_interleaved(
+        std::uint64_t day,
+        double beta_eff,
+        std::size_t chunks
+    ) {
+        if (beta_eff < 0.0 || beta_eff > 1.0) {
+            throw std::invalid_argument("Invalid effective beta");
+        }
+
+        if (chunks == 0) {
+            throw std::invalid_argument(
+                "Number of chunks must be greater than zero"
+            );
+        }
+
+        const std::size_t n = current_.size();
+
+        const std::size_t task_count =
+            (chunks < n) ? chunks : n;
+
+        std::vector<std::thread> workers;
+        std::vector<Statistics> partial_stats(task_count);
+
+        workers.reserve(task_count);
+
+        // Create one thread for each interleaved row assignment.
+        for (std::size_t i = 0; i < task_count; ++i) {
+            workers.emplace_back(
+                [this, &partial_stats, i, task_count, n,
+                 day, beta_eff]() {
+
+                    Statistics local_stats;
+
+                    // Thread i processes every task_count-th row.
+                    for (std::size_t row = i;
+                         row < n;
+                         row += task_count) {
+
+                        Statistics row_stats = update_chunk(
+                            row,
+                            row + 1,
+                            0,
+                            n,
+                            day,
+                            beta_eff
+                        );
+
+                        add_statistics(local_stats, row_stats);
+                    }
+
+                    partial_stats[i] = local_stats;
+                }
+            );
+        }
+
+        // Wait for every thread to finish.
+        for (std::thread& worker : workers) {
+            worker.join();
+        }
+
+        // Combine local statistics.
+        Statistics total_stats;
+
+        for (const Statistics& partial : partial_stats) {
+            add_statistics(total_stats, partial);
+        }
+
+        // Swap only after all threads have finished.
+        std::swap(current_, next_);
+
+        return total_stats;
+    }
+
+    // Persistent thread-pool simulation.
+    //
+    // strategy:
+    //   "row-strips"  - horizontal row strips
+    //   "blocks"      - square blocks
+    //   "interleaved" - interleaved rows
+    //
+    // The pool workers are reused across simulation days.
+    // The number of submitted tasks can be greater than the
+    // number of worker threads.
+    Statistics simulate_day_pool(
+        std::uint64_t day,
+        double beta_eff,
+        std::size_t chunks,
+        ThreadPool& pool,
+        const std::string& strategy
+    ) {
+        if (beta_eff < 0.0 || beta_eff > 1.0) {
+            throw std::invalid_argument("Invalid effective beta");
+        }
+
+        if (chunks == 0) {
+            throw std::invalid_argument(
+                "Number of chunks must be greater than zero"
+            );
+        }
+
+        if (strategy != "row-strips" &&
+            strategy != "blocks" &&
+            strategy != "interleaved") {
+            throw std::invalid_argument(
+                "Unknown thread-pool partition strategy"
+            );
+        }
+
+        const std::size_t n = current_.size();
+
+        const std::size_t divisions =
+            (chunks < n) ? chunks : n;
+
+        // Row strips and interleaved rows use one task per division.
+        // Square blocks use divisions * divisions tasks.
+        const std::size_t task_count =
+            (strategy == "blocks")
+                ? divisions * divisions
+                : divisions;
+
+        std::vector<std::future<Statistics>> results;
+        results.reserve(task_count);
+
+        if (strategy == "row-strips") {
+
+            // Submit horizontal row-strip tasks.
+            for (std::size_t i = 0; i < task_count; ++i) {
+                const std::size_t row_begin =
+                    i * n / task_count;
+
+                const std::size_t row_end =
+                    (i + 1) * n / task_count;
+
+                results.push_back(pool.enqueue(
+                    [this, row_begin, row_end, day, beta_eff]() {
+                        return update_chunk(
+                            row_begin,
+                            row_end,
+                            0,
+                            current_.size(),
+                            day,
+                            beta_eff
+                        );
+                    }
+                ));
+            }
+        } else if (strategy == "blocks") {
+
+            // Submit square-block tasks.
+            for (std::size_t block_row = 0;
+                 block_row < divisions;
+                 ++block_row) {
+
+                for (std::size_t block_col = 0;
+                     block_col < divisions;
+                     ++block_col) {
+
+                    const std::size_t row_begin =
+                        block_row * n / divisions;
+
+                    const std::size_t row_end =
+                        (block_row + 1) * n / divisions;
+
+                    const std::size_t col_begin =
+                        block_col * n / divisions;
+
+                    const std::size_t col_end =
+                        (block_col + 1) * n / divisions;
+
+                    results.push_back(pool.enqueue(
+                        [this, row_begin, row_end,
+                         col_begin, col_end, day, beta_eff]() {
+                            return update_chunk(
+                                row_begin,
+                                row_end,
+                                col_begin,
+                                col_end,
+                                day,
+                                beta_eff
+                            );
+                        }
+                    ));
+                }
+            }
+        } else {
+
+            // Submit interleaved-row tasks.
+            for (std::size_t i = 0; i < task_count; ++i) {
+                results.push_back(pool.enqueue(
+                    [this, i, task_count, n, day, beta_eff]() {
+                        Statistics local_stats;
+
+                        // Task i processes rows i, i + C, i + 2C...
+                        for (std::size_t row = i;
+                             row < n;
+                             row += task_count) {
+
+                            Statistics row_stats = update_chunk(
+                                row,
+                                row + 1,
+                                0,
+                                n,
+                                day,
+                                beta_eff
+                            );
+
+                            add_statistics(local_stats, row_stats);
+                        }
+
+                        return local_stats;
+                    }
+                ));
+            }
+        }
+
+        // Get every result. future::get() waits for its task.
+        // Each task writes to a separate part of next_.
+        Statistics total_stats;
+
+        for (auto& result : results) {
+            add_statistics(total_stats, result.get());
+        }
+
+        // All tasks have finished. It is now safe to swap grids.
+        std::swap(current_, next_);
+
+        return total_stats;
     }
 };
 
