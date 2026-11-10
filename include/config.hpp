@@ -39,7 +39,15 @@ struct Config {
     // Partitioning strategy used by the thread pool.
     std::string strategy = "row-strips";
 
+    // CSV output.
     std::string output = "results.csv";
+
+    // Part C1: Snapshot settings.
+    std::size_t snapshot_every = 0;
+    std::string snapshot_mode = "blocking";
+    std::string snapshot_dir = "results/snapshots";
+    std::size_t max_pending_writes = 2;
+    std::size_t io_latency_ms = 0;
 
     bool help = false;
 };
@@ -69,6 +77,14 @@ inline void print_help() {
         << "  --chunks N               Number of chunks or block divisions\n"
         << "  --strategy STRATEGY      row-strips, blocks, or interleaved\n"
         << "  --output FILE            Output CSV file\n"
+        << "\n"
+        << "Part C1: Snapshot Options:\n"
+        << "  --snapshot-every K       Save a snapshot every K days (0 disables)\n"
+        << "  --snapshot-mode MODE     blocking or async\n"
+        << "  --snapshot-dir DIR       Directory for snapshot images\n"
+        << "  --max-pending-writes Q   Maximum pending asynchronous writes\n"
+        << "  --io-latency MS          Artificial delay per image write\n"
+        << "\n"
         << "  --help                   Show this help message\n";
 }
 
@@ -148,6 +164,22 @@ inline Config parse_arguments(int argc, char* argv[]) {
         else if (argument == "--output") {
             config.output = get_value();
         }
+        // Part C1: Snapshot arguments.
+        else if (argument == "--snapshot-every") {
+            config.snapshot_every = std::stoull(get_value());
+        }
+        else if (argument == "--snapshot-mode") {
+            config.snapshot_mode = get_value();
+        }
+        else if (argument == "--snapshot-dir") {
+            config.snapshot_dir = get_value();
+        }
+        else if (argument == "--max-pending-writes") {
+            config.max_pending_writes = std::stoull(get_value());
+        }
+        else if (argument == "--io-latency") {
+            config.io_latency_ms = std::stoull(get_value());
+        }
         else {
             throw std::invalid_argument(
                 "Unknown argument: " + argument
@@ -213,6 +245,22 @@ inline Config parse_arguments(int argc, char* argv[]) {
         config.strategy != "interleaved") {
         throw std::invalid_argument(
             "Invalid strategy. Choose row-strips, blocks, or interleaved"
+        );
+    }
+
+    // Part C1: Validate snapshot settings.
+    if (config.snapshot_mode != "blocking" &&
+        config.snapshot_mode != "async") {
+        throw std::invalid_argument(
+            "Invalid snapshot mode. Choose blocking or async"
+        );
+    }
+
+    if (config.snapshot_every > 0 &&
+        config.snapshot_mode == "async" &&
+        config.max_pending_writes == 0) {
+        throw std::invalid_argument(
+            "Maximum pending writes must be greater than zero in async mode"
         );
     }
 

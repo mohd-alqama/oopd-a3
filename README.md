@@ -319,3 +319,105 @@ The following correctness checks have been performed:
 4. **CSV comparison:** Complete CSV files, including grid checksums, are compared against the sequential reference.
 5. **Automated testing:** All 42 Part B correctness tests passed.
 6. **Compilation:** The project compiles using C++17 with `-Wall -Wextra -Wpedantic`.
+
+
+
+---
+
+## 8. Part C1 — Asynchronous Snapshot Writing
+
+**Status: Completed**
+
+Part C1 extends the pandemic simulation with periodic grid snapshots saved as PPM images. Both blocking and asynchronous snapshot-writing approaches are implemented.
+
+### Implemented Features
+
+- Periodic grid snapshots at configurable day intervals.
+- PPM image output using the ASCII P3 format.
+- Different RGB colours for all five population states.
+- Blocking snapshot writing directly in the simulation loop.
+- Asynchronous snapshot writing using `std::async`.
+- Independent grid copies for background snapshot tasks.
+- Configurable maximum number of pending asynchronous writes.
+- Waiting for the oldest pending write when the pending-write limit is reached.
+- Waiting for all remaining writes before program termination.
+- Error reporting for failed snapshot writes.
+- Configurable artificial I/O latency to simulate slow storage.
+- Configurable snapshot output directory.
+
+### PPM Image Format
+
+Snapshots are saved in the Portable Pixmap (PPM) P3 format.
+
+Each image contains:
+
+- P3 format identifier.
+- Grid width and height.
+- Maximum colour value of 255.
+- RGB values for every cell in the grid.
+
+The population states use the following colours:
+
+| Population State | RGB Colour |
+|---|---|
+| Susceptible | (220, 220, 220) |
+| Infected | (230, 30, 30) |
+| Recovered | (30, 180, 70) |
+| Vaccinated | (40, 100, 230) |
+| Dead | (0, 0, 0) |
+
+### Blocking Snapshot Writing
+
+In blocking mode, the main simulation loop writes the PPM image directly after every configured number of simulation days.
+
+The simulation waits for the image-writing operation to finish before continuing to the next day.
+
+This approach is simple but can increase simulation time when storage operations are slow.
+
+### Asynchronous Snapshot Writing
+
+In asynchronous mode, the program creates an independent copy of the current grid and submits the image-writing operation using `std::async` with `std::launch::async`.
+
+The simulation can continue processing subsequent days while the background task writes the copied grid to a PPM file.
+
+The independent copy is necessary because the simulation continues modifying its own grid. Without the copy, the background writer could read cells while simulation workers modify them, causing a data race.
+
+### Pending Write Management
+
+A deque of futures is used to track asynchronous snapshot-writing tasks.
+
+The maximum number of pending writes is configurable using `--max-pending-writes`.
+
+When the pending-write limit is reached, the program waits for the oldest submitted task to finish before submitting another task.
+
+At the end of the simulation, all remaining futures are waited on. Exceptions from failed writes are caught and reported.
+
+### Artificial I/O Latency
+
+The `--io-latency` option adds a configurable delay in milliseconds to each snapshot-writing operation.
+
+This allows testing the effect of slow storage on blocking and asynchronous execution.
+
+### Snapshot Command-Line Options
+
+| Option | Description |
+|---|---|
+| `--snapshot-every K` | Save a snapshot every K simulation days. Zero disables snapshots. |
+| `--snapshot-mode blocking` | Use blocking snapshot writing. |
+| `--snapshot-mode async` | Use asynchronous snapshot writing. |
+| `--snapshot-dir DIR` | Set the snapshot output directory. |
+| `--max-pending-writes Q` | Set the maximum number of pending asynchronous writes. |
+| `--io-latency MS` | Set artificial I/O delay in milliseconds. |
+
+### Part C1 Verification
+
+The following correctness checks have been performed:
+
+1. **PPM output:** Generated images contain valid P3 headers, dimensions and RGB pixel values.
+2. **Blocking mode:** A 10-day simulation with snapshots every 5 days generated two PPM images.
+3. **Asynchronous mode:** A 20-day simulation with snapshots every 2 days generated ten PPM images.
+4. **Pending-write limit:** Asynchronous writing was tested with a maximum of two pending writes.
+5. **Artificial latency:** Asynchronous writing was tested with a 1000 ms delay per image.
+6. **Completion:** All pending asynchronous tasks completed successfully, with no reported write failures.
+7. **Deterministic results:** Blocking and asynchronous simulations with identical parameters produced identical CSV files, including grid checksums.
+8. **Compilation:** The project compiles using C++17 with `-Wall -Wextra -Wpedantic`.

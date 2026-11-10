@@ -4,11 +4,15 @@
 #include "simulation.hpp"
 #include "csv_writer.hpp"
 #include "thread_pool.hpp"
+#include "snapshot_writer.hpp"
+#include "snapshot_manager.hpp"
 
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 int main(int argc, char* argv[]) {
     try {
@@ -49,7 +53,23 @@ int main(int argc, char* argv[]) {
             pool = std::make_unique<ThreadPool>(config.threads);
         }
 
-        // Step 4: Open the CSV output file.
+        // Step 4: Prepare snapshot output directory.
+        std::unique_ptr<SnapshotManager> snapshot_manager;
+
+        if (config.snapshot_every > 0) {
+            std::filesystem::create_directories(
+                config.snapshot_dir
+            );
+
+            if (config.snapshot_mode == "async") {
+                snapshot_manager = std::make_unique<SnapshotManager>(
+                    config.max_pending_writes,
+                    config.io_latency_ms
+                );
+            }
+        }
+
+        // Step 5: Open the CSV output file.
         CSVWriter csv(config.output);
 
         std::cout << "Pandemic Simulation Started\n";
@@ -83,9 +103,24 @@ int main(int argc, char* argv[]) {
                       << config.strategy << '\n';
         }
 
-        std::cout << "Output file: " << config.output << "\n\n";
+        std::cout << "Output file: " << config.output << '\n';
 
-        // Step 5: Record the initial population (Day 0).
+        if (config.snapshot_every > 0) {
+            std::cout << "Snapshot interval: every "
+                      << config.snapshot_every << " days\n";
+            std::cout << "Snapshot mode: "
+                      << config.snapshot_mode << '\n';
+            std::cout << "Snapshot directory: "
+                      << config.snapshot_dir << '\n';
+            std::cout << "Maximum pending writes: "
+                      << config.max_pending_writes << '\n';
+            std::cout << "I/O latency: "
+                      << config.io_latency_ms << " ms\n";
+        }
+
+        std::cout << '\n';
+
+        // Step 6: Record the initial population (Day 0).
         Statistics statistics = simulation.get_statistics();
 
         csv.write_day(
@@ -103,7 +138,7 @@ int main(int argc, char* argv[]) {
                   << " | D: " << statistics.dead
                   << '\n';
 
-        // Step 6: Simulate each day.
+        // Step 7: Simulate each day.
         for (std::size_t day = 1; day <= config.days; ++day) {
             const double beta_eff = simulation.effective_beta();
 
@@ -160,6 +195,34 @@ int main(int argc, char* argv[]) {
                       << " | D: " << statistics.dead
                       << '\n';
 
+            // Part C1: Save a snapshot every K days.
+            if (config.snapshot_every > 0 &&
+                day % config.snapshot_every == 0) {
+
+                const std::string filename =
+                    config.snapshot_dir +
+                    "/snapshot_day_" +
+                    std::to_string(day) +
+                    ".ppm";
+
+                if (config.snapshot_mode == "blocking") {
+                    SnapshotWriter::write_ppm(
+                        simulation.get_grid(),
+                        filename,
+                        config.io_latency_ms
+                    );
+
+                    std::cout << "Snapshot saved: "
+                              << filename << '\n';
+                }
+                else {
+                    snapshot_manager->submit(
+                        simulation.get_grid(),
+                        filename
+                    );
+                }
+            }
+
             // Update lockdown for the next day.
             simulation.update_lockdown(statistics);
 
@@ -172,8 +235,32 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        // Step 8: Wait for all asynchronous snapshot writes.
+        if (snapshot_manager) {
+            std::cout << "\nWaiting for pending snapshot writes...\n";
+
+            snapshot_manager->wait_for_all();
+
+            std::cout << "Asynchronous snapshot writes completed.\n";
+
+            if (snapshot_manager->failed_writes() > 0) {
+                std::cerr
+                    << "Warning: "
+                    << snapshot_manager->failed_writes()
+                    << " snapshot write(s) failed.\n";
+            }
+            else {
+                std::cout << "All snapshots were written successfully.\n";
+            }
+        }
+
         std::cout << "\nSimulation completed.\n";
         std::cout << "CSV saved to: " << config.output << '\n';
+
+        if (config.snapshot_every > 0) {
+            std::cout << "Snapshots saved in: "
+                      << config.snapshot_dir << '\n';
+        }
 
         return 0;
     }
