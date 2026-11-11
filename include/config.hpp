@@ -1,4 +1,3 @@
-
 #ifndef CONFIG_HPP
 #define CONFIG_HPP
 
@@ -74,6 +73,9 @@ struct Config {
     // Part D5: Snapshot I/O performance benchmark.
     bool d5_benchmark = false;
 
+    // Part E1: Epidemiology experiment.
+    bool e1_experiment = false;
+
     bool help = false;
 };
 
@@ -133,7 +135,10 @@ inline void print_help() {
         << "  --d4                     Run Part D4 benchmark\n"
         << "\n"
         << "Part D5: Snapshot I/O Options:\n"
-        << "  --d5                     Run Part D5 benchmark\n"
+        << "  --d5                     Run snapshot I/O benchmark\n"
+        << "\n"
+        << "Part E1: Epidemiology Options:\n"
+        << "  --e1                     Run Part E1 epidemiology experiment\n"
         << "\n"
         << "  --help                   Show this help message\n";
 }
@@ -281,6 +286,11 @@ inline Config parse_arguments(int argc, char* argv[]) {
         // Part D5: Snapshot I/O benchmark argument.
         else if (argument == "--d5") {
             config.d5_benchmark = true;
+        }
+
+        // Part E1: Epidemiology experiment argument.
+        else if (argument == "--e1") {
+            config.e1_experiment = true;
         }
         else {
             throw std::invalid_argument(

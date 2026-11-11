@@ -8,6 +8,7 @@
 #include "snapshot_manager.hpp"
 #include "sweep_runner.hpp"
 #include "benchmark_runner.hpp"
+#include "epidemiology_runner.hpp"
 
 #include <exception>
 #include <filesystem>
@@ -28,39 +29,38 @@ int main(int argc, char* argv[]) {
         }
 
         // Part C2: Run independent parameter sweep when requested.
-        // This must happen before creating the normal simulation.
         if (config.sweep) {
             return run_parameter_sweep(config);
         }
 
-        // Part D1: Run the strong-scaling benchmark when requested.
-        // This must happen before creating the normal simulation.
+        // Part D1: Run the strong-scaling benchmark.
         if (config.benchmark) {
             return run_performance_benchmark(config);
         }
 
-        // Part D2: Run the weak-scaling benchmark when requested.
-        // This must happen before creating the normal simulation.
+        // Part D2: Run the weak-scaling benchmark.
         if (config.weak_scaling) {
             return run_weak_scaling_benchmark(config);
         }
 
         // Part D3: Run chunking and partitioning benchmarks.
-        // This must happen before creating the normal simulation.
         if (config.d3_benchmark) {
             return run_d3_benchmark(config);
         }
 
-        // Part D4: Run parallelism-within-runs versus across-runs benchmark.
-        // This must happen before creating the normal simulation.
+        // Part D4: Run parallelism-within-runs versus across-runs.
         if (config.d4_benchmark) {
             return run_d4_benchmark(config);
         }
 
         // Part D5: Run the snapshot I/O benchmark.
-        // This must happen before creating the normal simulation.
         if (config.d5_benchmark) {
             return run_d5_benchmark(config);
+        }
+
+        // Part E1: Run the default epidemiology experiment.
+        if (config.e1_experiment) {
+            return run_e1_experiment();
         }
 
         // Step 2: Create and initialize the grid.

@@ -1196,3 +1196,122 @@ python3 scripts/plot_d5.py
 ```
 
 The raw and summary CSV files and generated graph images are retained locally for the assignment submission. They are excluded from the GitHub repository according to the submission requirements.
+
+
+## 15. Part E1 — Default Epidemiology Experiment
+
+### Objective
+
+This experiment studies how the pandemic evolves over time using the default epidemiological parameters specified in the assignment. It uses ten independent simulations with different deterministic random seeds.
+
+### Experimental Configuration
+
+| Parameter | Value |
+|---|---:|
+| Grid size | 1000 × 1000 |
+| Initial population | 1,000,000 |
+| Infection probability (beta) | 0.08 |
+| Infectious period | 7 days |
+| Mortality probability | 0.01 |
+| Initially infected | 10 |
+| Vaccination fraction | 0 |
+| Mask factor | 1.0 |
+| Lockdown factor | 0.3 |
+| Lockdown activation threshold | 0.02 |
+| Lockdown deactivation threshold | 0.005 |
+| Independent simulations | 10 |
+| Random seeds | 42–51 |
+
+Each simulation continues until the number of infected people reaches zero.
+
+### Methodology
+
+Ten independent simulations were executed using seeds 42 through 51. Each simulation starts with a newly initialized 1000 × 1000 grid and uses the same epidemiological parameters.
+
+Daily statistics are recorded for:
+
+- Susceptible (S)
+- Infected (I)
+- Recovered (R)
+- Vaccinated (V)
+- Dead (D)
+- Effective infection probability (beta_eff)
+
+Individual daily results are stored in `results/csv/part_e1_daily.csv`.
+
+The daily mean and population standard deviation for each population category are calculated across the ten runs. If a simulation finishes earlier than the others, its final population counts are carried forward for the remaining days. This ensures that all ten runs contribute to each daily average.
+
+The aggregated results are stored in `results/csv/part_e1_summary.csv`.
+
+### Experimental Results
+
+All ten simulations completed successfully, with zero infected people remaining at the end of every run.
+
+| Seed | Epidemic duration (days) |
+|---:|---:|
+| 42 | 1018 |
+| 43 | 1141 |
+| 44 | 1038 |
+| 45 | 1110 |
+| 46 | 999 |
+| 47 | 1459 |
+| 48 | 1264 |
+| 49 | 1320 |
+| 50 | 1174 |
+| 51 | 1750 |
+
+The shortest epidemic lasted 999 days, while the longest lasted 1750 days.
+
+The final population counts varied between runs:
+
+- Susceptible: 10,781–11,279
+- Recovered: 978,698–979,454
+- Dead: 9,729–10,143
+
+### Graphs and Observations
+
+Four graphs were generated from the aggregated daily results:
+
+| Graph | File |
+|---|---|
+| Susceptible population | `results/graphs/part_e1_s.png` |
+| Infected population | `results/graphs/part_e1_i.png` |
+| Recovered population | `results/graphs/part_e1_r.png` |
+| Dead population | `results/graphs/part_e1_d.png` |
+
+Each graph displays the mean population across the ten simulations, with a shaded region representing one population standard deviation above and below the mean.
+
+**Infected population:** The graph shows a clear epidemic wave. The average infected population rises rapidly from the initial ten cases and reaches a peak of approximately 12,000–12,200 people around day 350–375. It then declines gradually, approaching zero towards the end of the longest simulation.
+
+The standard deviation band shows variation between the ten independent seeds. The epidemic duration also varies considerably between runs.
+
+The results illustrate spatial epidemic spread: infection occurs through neighbouring cells rather than through uniform mixing of the entire population. This contributes to the gradual spread and long epidemic duration.
+
+### Population Verification
+
+The generated daily CSV data was checked programmatically.
+
+- All ten seeds were present.
+- Every daily record maintained a total population of exactly 1,000,000.
+- Every simulation ended with zero infected people.
+- The summary CSV contained 1,751 daily records, covering day 0 through day 1,750.
+
+All verification checks passed successfully.
+
+### Reproducibility
+
+Run the E1 experiment using:
+
+```bash
+./build/pandemic --e1
+```
+
+Generate the four graphs using:
+
+```bash
+python3 scripts/plot_e1.py
+```
+
+The C++ implementation is in `include/epidemiology_runner.hpp`, and the plotting script is `scripts/plot_e1.py`.
+
+The CSV data and generated graph images are retained locally for the assignment submission and excluded from the GitHub repository according to the submission requirements.
