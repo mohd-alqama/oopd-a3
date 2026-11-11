@@ -57,6 +57,12 @@ int main(int argc, char* argv[]) {
             return run_d4_benchmark(config);
         }
 
+        // Part D5: Run the snapshot I/O benchmark.
+        // This must happen before creating the normal simulation.
+        if (config.d5_benchmark) {
+            return run_d5_benchmark(config);
+        }
+
         // Step 2: Create and initialize the grid.
         Grid initial_grid(config.size);
 

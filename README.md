@@ -1024,3 +1024,175 @@ All 32 simulations are initialized before timing in this benchmark. Therefore, t
 ### Conclusion
 
 For this workload and hardware, running six independent simulations with one thread each provided the best throughput. This demonstrates that parallelism across independent simulations can be more effective than adding threads within each simulation when the individual simulations are relatively small.
+
+
+## 14. Part D5 — Hiding Snapshot I/O Time
+
+### Objective
+
+The objective of this experiment is to compare the total execution time of simulations using no snapshots, blocking snapshot writes, and asynchronous snapshot writes.
+
+The experiment investigates how I/O latency, snapshot interval K, and maximum pending asynchronous writes Q affect execution time, memory usage, and the amount of I/O time hidden by asynchronous execution.
+
+### Experimental configuration
+
+- Grid size: 300 × 300.
+- Simulation duration: 100 fixed days.
+- Repetitions: 5 per configuration.
+- Snapshot intervals (K): 5 and 10 days.
+- Artificial I/O latency: 0, 20, and 100 milliseconds per snapshot.
+- Maximum pending asynchronous writes (Q): 1, 2, and 4.
+- Modes: no snapshots, blocking snapshots, and asynchronous snapshots.
+- Total configurations: 25.
+- Total measurements: 125.
+
+The same machine and simulation parameters were used for all measurements.
+
+Grid initialization, output-directory setup, and asynchronous manager creation were excluded from the timed interval. Timing included the simulation loop, snapshot generation and writing, artificial I/O delay, asynchronous queue backpressure, and the final wait for all pending asynchronous writes.
+
+Each configuration was repeated five times. The median was used as the representative execution time, and spread was calculated as maximum time minus minimum time.
+
+### Results
+
+The no-snapshot baseline had a median execution time of **0.172488 seconds**, with a spread of 0.012513 seconds.
+
+The following table reports median execution times in seconds:
+
+| K | I/O latency | Blocking | Async Q=1 | Async Q=2 | Async Q=4 |
+|---:|---:|---:|---:|---:|---:|
+| 5 | 0 ms | 0.402099 | 0.227038 | 0.204159 | 0.210004 |
+| 5 | 20 ms | 0.785695 | 0.626558 | 0.326613 | 0.219373 |
+| 5 | 100 ms | 2.381219 | 2.236197 | 1.133884 | 0.595375 |
+| 10 | 0 ms | 0.272331 | 0.189602 | 0.188900 | 0.199695 |
+| 10 | 20 ms | 0.474109 | 0.327336 | 0.205946 | 0.210763 |
+| 10 | 100 ms | 1.279187 | 1.129200 | 0.591065 | 0.368392 |
+
+### Graphs
+
+The plotting script generates the following graphs:
+
+- `results/graphs/part_d5_time_K5_L0.png`
+- `results/graphs/part_d5_time_K5_L20.png`
+- `results/graphs/part_d5_time_K5_L100.png`
+- `results/graphs/part_d5_time_K10_L0.png`
+- `results/graphs/part_d5_time_K10_L20.png`
+- `results/graphs/part_d5_time_K10_L100.png`
+- `results/graphs/part_d5_hidden_io_K5.png`
+- `results/graphs/part_d5_hidden_io_K10.png`
+- `results/graphs/part_d5_queue_effect.png`
+
+The summary measurements are saved in `results/csv/part_d5_summary.csv`, while the raw measurements are saved in `results/csv/part_d5_snapshot_io.csv`.
+
+### How much I/O time does asynchronous writing hide?
+
+The estimated percentage of additional blocking I/O time avoided by asynchronous writing is calculated as:
+
+\[
+H =
+\frac{T_{\text{blocking}}-T_{\text{async}}}
+{T_{\text{blocking}}-T_{\text{baseline}}}
+\times 100
+\]
+
+Where:
+
+- \(T_{\text{blocking}}\) is the median blocking execution time.
+- \(T_{\text{async}}\) is the median asynchronous execution time.
+- \(T_{\text{baseline}}\) is the median execution time without snapshots.
+
+The calculated results are:
+
+| K | I/O latency | Q=1 | Q=2 | Q=4 |
+|---:|---:|---:|---:|---:|
+| 5 | 0 ms | 76.24% | 86.21% | 83.66% |
+| 5 | 20 ms | 25.95% | 74.87% | 92.35% |
+| 5 | 100 ms | 6.57% | 56.47% | 80.85% |
+| 10 | 0 ms | 82.86% | 83.56% | 72.75% |
+| 10 | 20 ms | 48.66% | 88.91% | 87.31% |
+| 10 | 100 ms | 13.55% | 62.18% | 82.30% |
+
+The best result was obtained with K=5, 20 ms latency, and Q=4. Asynchronous writing avoided approximately 92.35% of the additional blocking I/O time.
+
+This percentage estimates the time avoided relative to blocking writes. It does not mean that the I/O itself has disappeared. The asynchronous implementation still waits for outstanding writes before the timer stops.
+
+### Effect of K and I/O latency
+
+Increasing K from 5 to 10 reduces the number of snapshots from 20 to 10 during the 100-day simulation. This reduces the total amount of snapshot writing and generally lowers execution time.
+
+Increasing artificial I/O latency has a substantial effect on blocking execution. For example, with K=5, blocking execution increases from 0.402099 seconds at zero latency to 2.381219 seconds at 100 ms latency.
+
+This demonstrates that snapshot writing can become a major part of the total execution time when each write takes longer.
+
+### Effect of asynchronous queue size Q
+
+Increasing Q allows more snapshot-writing tasks to remain pending simultaneously. This gives the simulation more opportunities to continue while previous snapshots are being written.
+
+For K=5 and 100 ms latency:
+
+- Q=1: 2.236197 seconds.
+- Q=2: 1.133884 seconds.
+- Q=4: 0.595375 seconds.
+
+For K=10 and 100 ms latency:
+
+- Q=1: 1.129200 seconds.
+- Q=2: 0.591065 seconds.
+- Q=4: 0.368392 seconds.
+
+The results show that increasing Q significantly improves asynchronous performance when writing is slow. However, increasing Q does not always improve performance when I/O latency is low. Larger queues can introduce additional task and memory overhead.
+
+### Memory considerations
+
+The actual size of `Person` was verified using `sizeof(Person)` and is 8 bytes.
+
+Each 300 × 300 grid therefore occupies:
+
+\[
+300 \times 300 \times 8 = 720,000 \text{ bytes}
+\]
+
+The approximate memory required for pending snapshot grid copies is:
+
+| Q | Pending snapshot memory |
+|---:|---:|
+| 1 | 0.687 MiB |
+| 2 | 1.373 MiB |
+| 4 | 2.747 MiB |
+
+These estimates cover only the copied grids held by pending snapshot tasks. They exclude the simulation's current and next grids, thread and future overhead, and other program memory.
+
+Increasing Q improves the opportunity for overlapping I/O, but also increases the maximum memory occupied by pending grid copies. Therefore, Q should be selected by balancing execution time and memory usage.
+
+### When does writing become the bottleneck?
+
+Writing becomes a significant bottleneck when the artificial I/O latency is high and snapshots are generated frequently.
+
+The K=5, 100 ms blocking configuration took 2.381219 seconds, compared with the no-snapshot baseline of 0.172488 seconds. This indicates that snapshot writing dominates the additional execution time.
+
+Asynchronous writing reduces this overhead, especially with larger Q values. However, a small queue still causes substantial waiting because the simulation must wait when the queue becomes full and must wait for all remaining writes at the end.
+
+### Conclusion
+
+The experiment demonstrates that asynchronous snapshot writing can hide a substantial portion of I/O time by overlapping snapshot writes with simulation work.
+
+The best observed hidden-I/O result was approximately 92.35% with K=5, 20 ms latency, and Q=4. At high latency, increasing Q from 1 to 4 substantially reduced total execution time.
+
+However, larger Q values require more memory for copied grids. When I/O latency is low, increasing Q provides little benefit and may introduce unnecessary overhead.
+
+Overall, asynchronous writing is most useful when snapshot writing is expensive enough to interfere with simulation execution, while an appropriate queue size helps balance performance and memory usage.
+
+### Reproducibility
+
+The D5 benchmark can be repeated using:
+
+```bash
+./scripts/run_d5.sh
+```
+
+The analysis and graphs can be regenerated using:
+
+```bash
+python3 scripts/plot_d5.py
+```
+
+The raw and summary CSV files and generated graph images are retained locally for the assignment submission. They are excluded from the GitHub repository according to the submission requirements.

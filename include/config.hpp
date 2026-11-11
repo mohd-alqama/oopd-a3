@@ -71,6 +71,9 @@ struct Config {
     // Part D4: Parallelism within a run versus across runs.
     bool d4_benchmark = false;
 
+    // Part D5: Snapshot I/O performance benchmark.
+    bool d5_benchmark = false;
+
     bool help = false;
 };
 
@@ -128,6 +131,9 @@ inline void print_help() {
         << "\n"
         << "Part D4: Across-Run Parallelism Options:\n"
         << "  --d4                     Run Part D4 benchmark\n"
+        << "\n"
+        << "Part D5: Snapshot I/O Options:\n"
+        << "  --d5                     Run Part D5 benchmark\n"
         << "\n"
         << "  --help                   Show this help message\n";
 }
@@ -270,6 +276,11 @@ inline Config parse_arguments(int argc, char* argv[]) {
         // Part D4: Across-run parallelism benchmark argument.
         else if (argument == "--d4") {
             config.d4_benchmark = true;
+        }
+
+        // Part D5: Snapshot I/O benchmark argument.
+        else if (argument == "--d5") {
+            config.d5_benchmark = true;
         }
         else {
             throw std::invalid_argument(

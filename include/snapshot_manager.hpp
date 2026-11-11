@@ -17,6 +17,7 @@ private:
     std::size_t max_pending_writes_;
     std::size_t io_latency_ms_;
     std::size_t failed_writes_ = 0;
+    bool verbose_;
 
     // Wait for the oldest background write to finish.
     void wait_for_oldest() {
@@ -47,10 +48,12 @@ private:
 public:
     SnapshotManager(
         std::size_t max_pending_writes,
-        std::size_t io_latency_ms
+        std::size_t io_latency_ms,
+        bool verbose = true
     )
         : max_pending_writes_(max_pending_writes),
-          io_latency_ms_(io_latency_ms) {
+          io_latency_ms_(io_latency_ms),
+          verbose_(verbose) {
 
         if (max_pending_writes_ == 0) {
             throw std::invalid_argument(
@@ -84,9 +87,11 @@ public:
             )
         );
 
-        std::cout
-            << "Snapshot write submitted: "
-            << filename << '\n';
+        if (verbose_) {
+            std::cout
+                << "Snapshot write submitted: "
+                << filename << '\n';
+        }
     }
 
     // Wait for all remaining background writes.

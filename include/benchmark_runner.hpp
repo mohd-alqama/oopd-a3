@@ -7,6 +7,8 @@
 #include "initialization.hpp"
 #include "simulation.hpp"
 #include "thread_pool.hpp"
+#include "snapshot_manager.hpp"
+#include "snapshot_writer.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -14,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -857,6 +860,256 @@ inline int run_d4_benchmark(const Config& config) {
 
     std::cout << "D4 benchmark completed.\n";
     std::cout << "CSV saved to: " << filename << '\n';
+
+    return 0;
+}
+
+// ============================================================
+// Part D5: Snapshot I/O Benchmark
+// ============================================================
+
+inline double run_d5_measurement(
+    const Config& config,
+    const std::string& mode,
+    std::size_t snapshot_interval,
+    std::size_t io_latency_ms,
+    std::size_t max_pending_writes,
+    std::size_t& snapshots_written,
+    std::size_t& failed_writes
+) {
+    constexpr std::size_t grid_size = 300;
+    constexpr std::size_t simulation_days = 100;
+
+    // Prepare the grid and simulation before timing.
+    Grid initial_grid(grid_size);
+
+    Initialization::initialize(
+        initial_grid,
+        config.vaccination_rate,
+        config.initial_infected,
+        config.seed
+    );
+
+    Simulation simulation(
+        std::move(initial_grid),
+        config.seed,
+        config.infectious_days,
+        config.mu,
+        config.beta,
+        config.mask_factor,
+        config.lockdown_factor,
+        config.lockdown_on,
+        config.lockdown_off
+    );
+
+    // Prepare output directories and the async manager before timing.
+    std::string snapshot_directory;
+
+    if (mode != "none") {
+        snapshot_directory =
+            "results/snapshots_d5/" + mode +
+            "_K" + std::to_string(snapshot_interval) +
+            "_L" + std::to_string(io_latency_ms) +
+            "_Q" + std::to_string(max_pending_writes);
+
+        std::filesystem::create_directories(snapshot_directory);
+    }
+
+    std::unique_ptr<SnapshotManager> manager;
+
+    if (mode == "async") {
+        manager = std::make_unique<SnapshotManager>(
+            max_pending_writes,
+            io_latency_ms,
+            false
+        );
+    }
+
+    snapshots_written = 0;
+    failed_writes = 0;
+
+    // Start timing after setup is complete.
+    const auto start_time = std::chrono::steady_clock::now();
+
+    for (std::size_t day = 1; day <= simulation_days; ++day) {
+        const double beta_eff = simulation.effective_beta();
+
+        const Statistics stats = simulation.simulate_day(
+            day,
+            beta_eff
+        );
+
+        if (mode != "none" && day % snapshot_interval == 0) {
+            const std::string filename =
+                snapshot_directory +
+                "/day_" + std::to_string(day) + ".ppm";
+
+            if (mode == "blocking") {
+                SnapshotWriter::write_ppm(
+                    simulation.get_grid(),
+                    filename,
+                    io_latency_ms
+                );
+            }
+            else if (mode == "async") {
+                manager->submit(
+                    simulation.get_grid(),
+                    filename
+                );
+            }
+
+            ++snapshots_written;
+        }
+
+        // The lockdown decision affects the following day.
+        simulation.update_lockdown(stats);
+    }
+
+    // Include completion of all background writes in elapsed time.
+    if (manager) {
+        manager->wait_for_all();
+        failed_writes = manager->failed_writes();
+    }
+
+    const auto end_time = std::chrono::steady_clock::now();
+
+    if (failed_writes != 0) {
+        throw std::runtime_error(
+            "D5 encountered one or more failed snapshot writes"
+        );
+    }
+
+    const std::chrono::duration<double> elapsed =
+        end_time - start_time;
+
+    return elapsed.count();
+}
+
+inline int run_d5_benchmark(const Config& config) {
+    const std::vector<std::size_t> intervals = {5, 10};
+    const std::vector<std::size_t> latencies = {0, 20, 100};
+    const std::vector<std::size_t> queue_limits = {1, 2, 4};
+
+    const std::string filename =
+        "results/csv/part_d5_snapshot_io.csv";
+
+    std::filesystem::create_directories("results/csv");
+    std::filesystem::create_directories("results/snapshots_d5");
+
+    std::ofstream output(filename);
+
+    if (!output) {
+        throw std::runtime_error(
+            "Could not open D5 benchmark CSV"
+        );
+    }
+
+    output
+        << "mode,snapshot_interval,io_latency_ms,"
+        << "max_pending_writes,repeat,snapshots_written,"
+        << "failed_writes,elapsed_seconds\n";
+
+    std::cout << "\nPart D5: Hiding Snapshot I/O Time\n";
+    std::cout << "Grid size: 300 x 300\n";
+    std::cout << "Simulation days: 100\n";
+    std::cout << "Repetitions per configuration: "
+              << benchmark_repetitions << '\n';
+    std::cout
+        << "Timing includes snapshot writing and the final "
+        << "asynchronous wait.\n";
+    std::cout
+        << "Grid initialization and output-directory setup "
+        << "are excluded.\n\n";
+
+    std::cout << std::fixed << std::setprecision(6);
+
+    auto run_configuration = [&](const std::string& mode,
+                                 std::size_t interval,
+                                 std::size_t latency,
+                                 std::size_t queue_limit) {
+        std::cout
+            << "Mode: " << mode
+            << " | K: " << interval
+            << " | I/O latency: " << latency << " ms";
+
+        if (mode == "async") {
+            std::cout << " | Q: " << queue_limit;
+        }
+
+        std::cout << '\n';
+
+        for (std::size_t repeat = 1;
+             repeat <= benchmark_repetitions;
+             ++repeat) {
+            std::size_t snapshots_written = 0;
+            std::size_t failed_writes = 0;
+
+            const double elapsed = run_d5_measurement(
+                config,
+                mode,
+                interval,
+                latency,
+                queue_limit,
+                snapshots_written,
+                failed_writes
+            );
+
+            output
+                << mode << ','
+                << interval << ','
+                << latency << ','
+                << queue_limit << ','
+                << repeat << ','
+                << snapshots_written << ','
+                << failed_writes << ','
+                << std::fixed << std::setprecision(6)
+                << elapsed << '\n';
+
+            output.flush();
+
+            std::cout
+                << "  Repeat " << repeat
+                << " | " << elapsed
+                << " seconds | Snapshots: "
+                << snapshots_written << '\n';
+        }
+
+        std::cout << '\n';
+    };
+
+    // Baseline: five simulations without snapshots.
+    run_configuration("none", 0, 0, 0);
+
+    // Blocking snapshots: two intervals and three I/O delays.
+    for (const std::size_t interval : intervals) {
+        for (const std::size_t latency : latencies) {
+            run_configuration(
+                "blocking",
+                interval,
+                latency,
+                0
+            );
+        }
+    }
+
+    // Async snapshots: also compare three queue limits.
+    for (const std::size_t interval : intervals) {
+        for (const std::size_t latency : latencies) {
+            for (const std::size_t queue_limit : queue_limits) {
+                run_configuration(
+                    "async",
+                    interval,
+                    latency,
+                    queue_limit
+                );
+            }
+        }
+    }
+
+    std::cout << "D5 benchmark completed.\n";
+    std::cout << "CSV saved to: " << filename << '\n';
+    std::cout
+        << "Snapshot images saved under: results/snapshots_d5/\n";
 
     return 0;
 }
