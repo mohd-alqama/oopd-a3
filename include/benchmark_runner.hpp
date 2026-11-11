@@ -9,14 +9,17 @@
 #include "thread_pool.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -29,8 +32,7 @@ inline constexpr std::size_t benchmark_days = 200;
 inline constexpr std::size_t benchmark_workers = 6;
 
 inline void prepare_benchmark_directories() {
-    // CSV output directory is expected to exist in this project.
-    // The benchmark scripts will create it when necessary.
+    // The results/csv directory is created by the project scripts.
 }
 
 inline double run_d3_timed_simulation(
@@ -40,7 +42,6 @@ inline double run_d3_timed_simulation(
     std::size_t chunks,
     const std::string& strategy
 ) {
-    // Initialise a fresh grid for every repetition.
     Grid initial_grid(grid_size);
 
     Initialization::initialize(
@@ -62,11 +63,13 @@ inline double run_d3_timed_simulation(
         config.lockdown_off
     );
 
-    // Create the persistent pool before timing.
+    // Create the persistent pool outside the timed interval.
     std::unique_ptr<ThreadPool> owned_pool;
 
     if (model == "thread-pool") {
-        owned_pool = std::make_unique<ThreadPool>(benchmark_workers);
+        owned_pool = std::make_unique<ThreadPool>(
+            benchmark_workers
+        );
     }
 
     Statistics statistics;
@@ -96,7 +99,9 @@ inline double run_d3_timed_simulation(
             );
         }
         else {
-            throw std::invalid_argument("Unknown D3 benchmark model");
+            throw std::invalid_argument(
+                "Unknown D3 benchmark model"
+            );
         }
 
         simulation.update_lockdown(statistics);
@@ -152,8 +157,10 @@ inline int run_performance_benchmark(const Config& config) {
     std::cout << "Part D1: Strong Scaling Benchmark\n";
     std::cout << "Grid size: " << benchmark_size
               << " x " << benchmark_size << '\n';
-    std::cout << "Simulation days: " << benchmark_days_d1 << '\n';
-    std::cout << "Worker threads: " << config.threads << '\n';
+    std::cout << "Simulation days: "
+              << benchmark_days_d1 << '\n';
+    std::cout << "Worker threads: "
+              << config.threads << '\n';
     std::cout << "Partition strategy: row-strips\n";
 
     Grid initial_grid(benchmark_size);
@@ -208,9 +215,12 @@ inline int run_performance_benchmark(const Config& config) {
     std::cout << "\nBenchmark completed.\n";
     std::cout << "Elapsed time: " << elapsed.count()
               << " seconds\n";
-    std::cout << "Final infected: " << statistics.infected << '\n';
-    std::cout << "Final recovered: " << statistics.recovered << '\n';
-    std::cout << "Final deaths: " << statistics.dead << '\n';
+    std::cout << "Final infected: "
+              << statistics.infected << '\n';
+    std::cout << "Final recovered: "
+              << statistics.recovered << '\n';
+    std::cout << "Final deaths: "
+              << statistics.dead << '\n';
 
     return 0;
 }
@@ -250,10 +260,11 @@ inline int run_weak_scaling_benchmark(const Config& config) {
               << " x " << benchmark_size << '\n';
     std::cout << "Total cells: " << total_cells << '\n';
     std::cout << "Worker threads: " << config.threads << '\n';
-    std::cout << "Cells per worker: " << std::fixed
-              << std::setprecision(0)
+    std::cout << "Cells per worker: "
+              << std::fixed << std::setprecision(0)
               << cells_per_worker << '\n';
-    std::cout << "Simulation days: " << weak_benchmark_days << '\n';
+    std::cout << "Simulation days: "
+              << weak_benchmark_days << '\n';
     std::cout << "Partition strategy: row-strips\n";
 
     Grid initial_grid(benchmark_size);
@@ -308,9 +319,12 @@ inline int run_weak_scaling_benchmark(const Config& config) {
     std::cout << "\nWeak-scaling benchmark completed.\n";
     std::cout << "Elapsed time: " << elapsed.count()
               << " seconds\n";
-    std::cout << "Final infected: " << statistics.infected << '\n';
-    std::cout << "Final recovered: " << statistics.recovered << '\n';
-    std::cout << "Final deaths: " << statistics.dead << '\n';
+    std::cout << "Final infected: "
+              << statistics.infected << '\n';
+    std::cout << "Final recovered: "
+              << statistics.recovered << '\n';
+    std::cout << "Final deaths: "
+              << statistics.dead << '\n';
 
     return 0;
 }
@@ -560,6 +574,291 @@ inline int run_d3_benchmark(const Config& config) {
     throw std::invalid_argument(
         "Unknown D3 experiment. Choose chunks, partitions, or models"
     );
+}
+
+// ============================================================
+// Part D4: Parallelism Within Runs Versus Across Runs
+// ============================================================
+
+struct D4Run {
+    double beta;
+    double vaccination;
+    std::uint64_t seed;
+    std::unique_ptr<Simulation> simulation;
+};
+
+// Prepare all 32 independent simulations before timing.
+inline std::vector<D4Run> prepare_d4_runs(const Config& config) {
+    constexpr std::size_t grid_size = 300;
+
+    const std::vector<double> beta_values = {
+        0.04, 0.08, 0.12, 0.16
+    };
+
+    const std::vector<double> vaccination_values = {
+        0.0, 0.2
+    };
+
+    const std::vector<std::uint64_t> seeds = {
+        42, 43, 44, 45
+    };
+
+    std::vector<D4Run> runs;
+    runs.reserve(32);
+
+    for (const double beta : beta_values) {
+        for (const double vaccination : vaccination_values) {
+            for (const std::uint64_t seed : seeds) {
+                Grid initial_grid(grid_size);
+
+                Initialization::initialize(
+                    initial_grid,
+                    vaccination,
+                    config.initial_infected,
+                    seed
+                );
+
+                auto simulation = std::make_unique<Simulation>(
+                    std::move(initial_grid),
+                    seed,
+                    config.infectious_days,
+                    config.mu,
+                    beta,
+                    config.mask_factor,
+                    config.lockdown_factor,
+                    config.lockdown_on,
+                    config.lockdown_off
+                );
+
+                runs.push_back({
+                    beta,
+                    vaccination,
+                    seed,
+                    std::move(simulation)
+                });
+            }
+        }
+    }
+
+    return runs;
+}
+
+// Execute one complete independent simulation.
+// The controller thread participates in the grid work.
+// The pool contains T-1 additional workers.
+inline void execute_d4_run(
+    Simulation& simulation,
+    std::size_t maximum_days,
+    std::size_t threads_per_run,
+    ThreadPool* pool
+) {
+    for (std::size_t day = 1; day <= maximum_days; ++day) {
+        const double beta_eff = simulation.effective_beta();
+
+        Statistics statistics;
+
+        if (threads_per_run == 1) {
+            statistics = simulation.simulate_day(
+                day,
+                beta_eff
+            );
+        }
+        else {
+            statistics = simulation.simulate_day_pool_cooperative(
+                day,
+                beta_eff,
+                threads_per_run,
+                *pool
+            );
+        }
+
+        simulation.update_lockdown(statistics);
+
+        // Stop this run when no infected people remain.
+        if (statistics.infected == 0) {
+            break;
+        }
+    }
+}
+
+// Run all 32 simulations using one R x T allocation.
+inline double run_d4_allocation(
+    const Config& config,
+    std::size_t concurrent_runs,
+    std::size_t threads_per_run
+) {
+    constexpr std::size_t maximum_days = 100;
+
+    if (concurrent_runs * threads_per_run != benchmark_workers) {
+        throw std::invalid_argument(
+            "D4 allocation must use exactly six workers"
+        );
+    }
+
+    // Prepare simulations outside the timed interval.
+    std::vector<D4Run> runs = prepare_d4_runs(config);
+
+    // Each run slot has T-1 persistent pool workers.
+    // Its controller thread supplies the remaining worker.
+    std::vector<std::unique_ptr<ThreadPool>> pools(
+        concurrent_runs
+    );
+
+    for (std::size_t slot = 0; slot < concurrent_runs; ++slot) {
+        if (threads_per_run > 1) {
+            pools[slot] = std::make_unique<ThreadPool>(
+                threads_per_run - 1
+            );
+        }
+    }
+
+    std::atomic<std::size_t> next_run{0};
+    std::atomic<std::size_t> completed_runs{0};
+    std::atomic<bool> start_flag{false};
+
+    std::vector<std::thread> controllers;
+    controllers.reserve(concurrent_runs);
+
+    // Create controller threads before timing.
+    for (std::size_t slot = 0; slot < concurrent_runs; ++slot) {
+        controllers.emplace_back(
+            [&, slot]() {
+                // Wait until the timed interval begins.
+                while (!start_flag.load(std::memory_order_acquire)) {
+                    std::this_thread::yield();
+                }
+
+                while (true) {
+                    const std::size_t run_index =
+                        next_run.fetch_add(1);
+
+                    if (run_index >= runs.size()) {
+                        break;
+                    }
+
+                    execute_d4_run(
+                        *runs[run_index].simulation,
+                        maximum_days,
+                        threads_per_run,
+                        pools[slot].get()
+                    );
+
+                    completed_runs.fetch_add(1);
+                }
+            }
+        );
+    }
+
+    const auto start_time = std::chrono::steady_clock::now();
+
+    // Release all controllers at the beginning of timing.
+    start_flag.store(true, std::memory_order_release);
+
+    // Wait for all 32 simulations to finish.
+    for (std::thread& controller : controllers) {
+        controller.join();
+    }
+
+    const auto end_time = std::chrono::steady_clock::now();
+
+    if (completed_runs.load() != 32) {
+        throw std::runtime_error(
+            "D4 did not complete all 32 simulations"
+        );
+    }
+
+    const std::chrono::duration<double> elapsed =
+        end_time - start_time;
+
+    return elapsed.count();
+}
+
+// Run the four physical-core allocations, five times each.
+inline int run_d4_benchmark(const Config& config) {
+    const std::vector<std::pair<std::size_t, std::size_t>> allocations = {
+        {1, 6},
+        {2, 3},
+        {3, 2},
+        {6, 1}
+    };
+
+    const std::string filename =
+        "results/csv/part_d4_parallelism.csv";
+
+    std::ofstream output(filename);
+
+    if (!output) {
+        throw std::runtime_error(
+            "Could not open D4 benchmark CSV"
+        );
+    }
+
+    output
+        << "concurrent_runs,threads_per_run,repeat,"
+        << "completed_runs,elapsed_seconds,runs_per_second\n";
+
+    std::cout
+        << "\nPart D4: Parallelism Within Runs Versus Across Runs\n";
+
+    std::cout << "Physical cores: "
+              << benchmark_workers << '\n';
+    std::cout << "Independent simulations: 32\n";
+    std::cout << "Grid size: 300 x 300\n";
+    std::cout << "Maximum days per simulation: 100\n";
+    std::cout << "Early stopping: enabled\n";
+    std::cout << "Repetitions per allocation: "
+              << benchmark_repetitions << '\n';
+    std::cout
+        << "Timing excludes grid initialization and pool creation.\n\n";
+
+    std::cout << std::fixed << std::setprecision(4);
+
+    for (const auto& allocation : allocations) {
+        const std::size_t concurrent_runs = allocation.first;
+        const std::size_t threads_per_run = allocation.second;
+
+        std::cout
+            << "Allocation: " << concurrent_runs
+            << " runs x " << threads_per_run
+            << " threads per run\n";
+
+        for (std::size_t repeat = 1;
+             repeat <= benchmark_repetitions;
+             ++repeat) {
+
+            const double elapsed = run_d4_allocation(
+                config,
+                concurrent_runs,
+                threads_per_run
+            );
+
+            const double throughput = 32.0 / elapsed;
+
+            output
+                << concurrent_runs << ','
+                << threads_per_run << ','
+                << repeat << ','
+                << 32 << ','
+                << std::fixed << std::setprecision(6)
+                << elapsed << ','
+                << throughput << '\n';
+
+            output.flush();
+
+            std::cout
+                << "  Repeat " << repeat
+                << " | Time: " << elapsed
+                << " seconds | Throughput: "
+                << throughput << " runs/second\n";
+        }
+
+        std::cout << '\n';
+    }
+
+    std::cout << "D4 benchmark completed.\n";
+    std::cout << "CSV saved to: " << filename << '\n';
+
+    return 0;
 }
 
 #endif

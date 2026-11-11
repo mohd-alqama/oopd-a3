@@ -51,6 +51,12 @@ int main(int argc, char* argv[]) {
             return run_d3_benchmark(config);
         }
 
+        // Part D4: Run parallelism-within-runs versus across-runs benchmark.
+        // This must happen before creating the normal simulation.
+        if (config.d4_benchmark) {
+            return run_d4_benchmark(config);
+        }
+
         // Step 2: Create and initialize the grid.
         Grid initial_grid(config.size);
 

@@ -965,3 +965,62 @@ All three D3 experiments can be repeated using:
 ```bash
 ./scripts/run_d3.sh
 ```
+
+
+## 13. Part D4 — Parallelism Within Runs vs Across Runs
+
+### Objective
+
+This experiment compares using parallel threads within individual simulations against running multiple independent simulations concurrently.
+
+The benchmark uses the six physical CPU cores available on the AMD Ryzen 5 5625U. The 32 independent simulations use four beta values (0.04, 0.08, 0.12, 0.16), two vaccination levels (0.0, 0.2), and four seeds (42, 43, 44, 45).
+
+### Configuration
+
+- Independent simulations: 32
+- Grid size: 300 × 300
+- Maximum days per simulation: 100
+- Early stopping: enabled
+- Physical cores: 6
+- Allocations tested: 1 × 6, 2 × 3, 3 × 2, and 6 × 1
+- Repetitions: 5 per allocation
+- Timing: starts after simulation initialization and thread-pool creation; includes execution and completion of all simulations.
+- No snapshots are written during the benchmark.
+
+Each allocation satisfies R × T = 6, where R is the number of concurrent runs and T is the number of threads assigned to each run.
+
+### Results
+
+| Concurrent runs (R) | Threads per run (T) | Median time (s) | Minimum (s) | Maximum (s) | Spread (s) | Median throughput (runs/s) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 6 | 1.5340 | 1.4856 | 1.6070 | 0.1213 | 20.8607 |
+| 2 | 3 | 1.4335 | 1.3717 | 1.6238 | 0.2521 | 22.3234 |
+| 3 | 2 | 1.4847 | 1.3519 | 1.6408 | 0.2890 | 21.5536 |
+| 6 | 1 | 1.3771 | 1.3376 | 1.5201 | 0.1825 | 23.2366 |
+
+### Graphs
+
+- `results/graphs/part_d4_total_time.png` — total completion time for each allocation.
+- `results/graphs/part_d4_runs_per_second.png` — simulation throughput for each allocation.
+
+### Analysis
+
+The best allocation was **6 concurrent runs with 1 thread per run**, achieving a median throughput of 23.2366 runs per second and a median completion time of 1.3771 seconds.
+
+This allocation performed best because the simulations are independent. Assigning one physical core to each simulation avoids much of the coordination and synchronization overhead associated with dividing a single simulation among multiple threads.
+
+The 1 × 6 allocation had the lowest throughput at 20.8607 runs per second. Although it uses six threads within one simulation, the additional parallel coordination does not provide enough benefit for this workload to outperform running independent simulations concurrently.
+
+The 2 × 3 and 3 × 2 allocations produced intermediate results. Their performance shows that a mixture of within-run and across-run parallelism can be effective, but was not optimal in this experiment.
+
+The simulations can finish at different times because their infection parameters and progression differ. Running several independent simulations concurrently allows the available workers to move on to other simulations as individual runs finish.
+
+### Memory considerations
+
+Each simulation maintains two grids of 300 × 300 cells. Assuming each `Person` occupies 8 bytes, the two grids require approximately 1.44 MB per simulation, or approximately 46.08 MB for all 32 simulations, excluding other object and thread overhead.
+
+All 32 simulations are initialized before timing in this benchmark. Therefore, the simulation-grid memory requirement is approximately constant across the four allocations. A design that initializes simulations only when execution slots become available could reduce peak memory usage.
+
+### Conclusion
+
+For this workload and hardware, running six independent simulations with one thread each provided the best throughput. This demonstrates that parallelism across independent simulations can be more effective than adding threads within each simulation when the individual simulations are relatively small.

@@ -702,6 +702,78 @@ public:
 
         return total_stats;
     }
+
+    // Part D4: Cooperative persistent thread-pool simulation.
+    //
+    // The calling thread processes the first row strip.
+    // The pool processes the remaining row strips.
+    // Therefore, the caller counts as one of the T workers.
+    Statistics simulate_day_pool_cooperative(
+        std::uint64_t day,
+        double beta_eff,
+        std::size_t chunks,
+        ThreadPool& pool
+    ) {
+        if (beta_eff < 0.0 || beta_eff > 1.0) {
+            throw std::invalid_argument("Invalid effective beta");
+        }
+
+        if (chunks == 0) {
+            throw std::invalid_argument(
+                "Number of chunks must be greater than zero"
+            );
+        }
+
+        const std::size_t n = current_.size();
+
+        const std::size_t task_count =
+            (chunks < n) ? chunks : n;
+
+        std::vector<std::future<Statistics>> results;
+        results.reserve(task_count - 1);
+
+        // Submit all row strips except the first one.
+        for (std::size_t i = 1; i < task_count; ++i) {
+            const std::size_t row_begin =
+                i * n / task_count;
+
+            const std::size_t row_end =
+                (i + 1) * n / task_count;
+
+            results.push_back(pool.enqueue(
+                [this, row_begin, row_end, day, beta_eff]() {
+                    return update_chunk(
+                        row_begin,
+                        row_end,
+                        0,
+                        current_.size(),
+                        day,
+                        beta_eff
+                    );
+                }
+            ));
+        }
+
+        // The calling thread handles the first row strip.
+        Statistics total_stats = update_chunk(
+            0,
+            n / task_count,
+            0,
+            n,
+            day,
+            beta_eff
+        );
+
+        // Collect results from the pool workers.
+        for (auto& result : results) {
+            add_statistics(total_stats, result.get());
+        }
+
+        // All workers have finished, so it is safe to swap grids.
+        std::swap(current_, next_);
+
+        return total_stats;
+    }
 };
 
 #endif

@@ -68,6 +68,9 @@ struct Config {
     bool d3_benchmark = false;
     std::string d3_experiment = "chunks";
 
+    // Part D4: Parallelism within a run versus across runs.
+    bool d4_benchmark = false;
+
     bool help = false;
 };
 
@@ -122,6 +125,9 @@ inline void print_help() {
         << "Part D3: Chunking and Partitioning Options:\n"
         << "  --d3                     Run Part D3 benchmark\n"
         << "  --d3-experiment TYPE     chunks, partitions, or models\n"
+        << "\n"
+        << "Part D4: Across-Run Parallelism Options:\n"
+        << "  --d4                     Run Part D4 benchmark\n"
         << "\n"
         << "  --help                   Show this help message\n";
 }
@@ -259,6 +265,11 @@ inline Config parse_arguments(int argc, char* argv[]) {
         }
         else if (argument == "--d3-experiment") {
             config.d3_experiment = get_value();
+        }
+
+        // Part D4: Across-run parallelism benchmark argument.
+        else if (argument == "--d4") {
+            config.d4_benchmark = true;
         }
         else {
             throw std::invalid_argument(
