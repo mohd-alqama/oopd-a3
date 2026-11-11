@@ -747,3 +747,221 @@ The graph and summary can be regenerated using:
 ```bash
 python3 scripts/plot_d2.py
 ```
+
+## 12. Part D3 — Size of Work Units
+
+### Objective
+
+Part D3 investigates how the size and distribution of work units affect parallel simulation performance. It contains three experiments:
+
+1. Varying the number of chunks.
+2. Comparing three grid partitioning strategies.
+3. Comparing thread-per-day execution with a persistent thread pool for different grid sizes.
+
+All experiments were performed on the same machine using six physical CPU cores, with five repetitions for every configuration. Each simulation ran for 200 days.
+
+### D3.1 — Effect of Chunk Count
+
+The assignment asks us to use T equal to the number of physical CPU cores and vary the number of chunks C from T to 64T.
+
+Our CPU has six physical cores, so:
+
+- T = 6 workers.
+- Minimum chunk count = T = 6.
+- Maximum chunk count = 64T = 384.
+
+The tested chunk counts were 6, 12, 24, 48, 96, 192 and 384.
+
+#### Experimental configuration
+
+| Parameter | Value |
+|---|---:|
+| Grid size | 1000 × 1000 |
+| Physical cores / workers (T) | 6 |
+| Simulation days | 200 |
+| Chunk counts (C) | 6, 12, 24, 48, 96, 192, 384 |
+| Repetitions per configuration | 5 |
+
+#### Results
+
+| Chunks (C) | Median time (s) | Spread (s) |
+|---:|---:|---:|
+| 6 | 1.325940 | 0.364285 |
+| 12 | 1.125180 | 0.064118 |
+| 24 | 1.055680 | 0.059111 |
+| 48 | 1.077170 | 0.210154 |
+| 96 | 1.018017 | 0.129983 |
+| 192 | 1.001271 | 0.098688 |
+| 384 | 1.043292 | 0.034671 |
+
+Spread is calculated as:
+
+Spread = Maximum execution time - Minimum execution time.
+
+#### Best chunk count and explanation
+
+The best tested configuration was **192 chunks**, with a median execution time of approximately 1.001 seconds.
+
+Increasing the chunk count from 6 to 192 generally improved performance. Dividing the grid into more work units gives the six workers smaller tasks to process and more opportunities to distribute the work.
+
+However, increasing the chunk count to 384 did not improve the median execution time. Smaller work units can require more task scheduling and coordination. When the number of tasks becomes too large, this additional overhead can reduce the benefit of finer work distribution.
+
+Therefore, 192 chunks provided the best balance among the tested configurations. This is the best measured value for this grid size and machine, not necessarily the theoretical optimum for every workload.
+
+Graph: `results/graphs/part_d3_chunks.png`
+
+### D3.2 — Comparison of Grid Partitioning Strategies
+
+The assignment asks us to compare three ways of dividing the grid:
+
+1. Row strips.
+2. Square blocks.
+3. Interleaved rows.
+
+All three strategies were tested using the same grid size, six workers and 200 simulation days.
+
+#### How the strategies divide the grid
+
+**1. Row strips**
+
+The grid is divided into horizontal groups of consecutive rows. Each task processes its assigned rows.
+
+With six divisions, six row-strip tasks are created. This is a simple partitioning method with contiguous regions of the grid.
+
+**2. Square blocks**
+
+The grid is divided into smaller rectangular regions arranged in a two-dimensional layout.
+
+With six divisions in each dimension, the grid produces 6 × 6 = 36 square-block tasks. Each task processes one block.
+
+**3. Interleaved rows**
+
+Rows are distributed among tasks in an alternating pattern. For example, with six tasks, each task processes every sixth row assigned to it.
+
+This distributes rows across the grid rather than assigning each task one continuous group of rows.
+
+#### Experimental configuration
+
+| Parameter | Value |
+|---|---:|
+| Grid size | 1000 × 1000 |
+| Workers | 6 |
+| Simulation days | 200 |
+| Repetitions per strategy | 5 |
+
+#### Results
+
+| Strategy | Number of tasks | Median time (s) | Spread (s) |
+|---|---:|---:|---:|
+| Row strips | 6 | 1.318425 | 0.052899 |
+| Square blocks | 36 | 1.074767 | 0.033595 |
+| Interleaved rows | 6 | 1.343197 | 0.116312 |
+
+#### Comparison and explanation
+
+Square blocks achieved the lowest median execution time of approximately 1.075 seconds.
+
+Row strips were approximately 22.7% slower than square blocks, while interleaved rows were approximately 25.0% slower.
+
+Square blocks divide the grid in both dimensions, providing smaller two-dimensional work regions. This arrangement performed best in our measured experiment.
+
+Row strips assign large continuous groups of rows to tasks. Interleaved rows distribute rows across the grid, but their access pattern may be less favourable for memory locality.
+
+An important consideration is that these strategies do not create the same number of tasks:
+
+- Row strips: 6 tasks.
+- Square blocks: 36 tasks.
+- Interleaved rows: 6 tasks.
+
+Therefore, this experiment compares the implemented partitioning strategies with their natural task counts. It does not isolate the partitioning pattern while holding the task count constant.
+
+For this grid size and machine, square blocks gave the best measured performance.
+
+Graph: `results/graphs/part_d3_partitions.png`
+
+### D3.3 — Thread-per-day Versus Persistent Thread Pool
+
+The assignment asks us to compare thread-per-day execution with a persistent thread pool for small grid sizes from N = 50 to N = 1000. It also asks us to identify the smallest grid size at which parallel execution becomes faster than sequential execution.
+
+We compared three execution models:
+
+**1. Sequential execution**
+
+The simulation processes the grid using one thread without parallel task execution.
+
+**2. Thread-per-day execution**
+
+For every simulation day, six worker threads are created. Each thread processes its assigned grid region. All threads are joined before the next day begins.
+
+**3. Persistent thread pool**
+
+Six worker threads are created once and reused for all simulation days. Tasks are submitted to the pool instead of creating new threads every day.
+
+#### Experimental configuration
+
+| Parameter | Value |
+|---|---:|
+| Worker threads for parallel models | 6 |
+| Grid sizes | 50, 100, 200, 300, 500, 750, 1000 |
+| Simulation days | 200 |
+| Repetitions per configuration | 5 |
+
+#### Results
+
+The following table reports median execution times in seconds.
+
+| Grid size | Sequential | Thread-per-day | Thread pool |
+|---:|---:|---:|---:|
+| 50 × 50 | 0.003265 | 0.084778 | 0.013469 |
+| 100 × 100 | 0.019949 | 0.073669 | 0.021400 |
+| 200 × 200 | 0.110889 | 0.090298 | 0.053475 |
+| 300 × 300 | 0.279110 | 0.147174 | 0.111636 |
+| 500 × 500 | 0.916434 | 0.366879 | 0.359941 |
+| 750 × 750 | 2.135302 | 0.776722 | 0.871042 |
+| 1000 × 1000 | 4.511021 | 1.466613 | 1.469733 |
+
+#### Smallest grid where parallel execution is faster
+
+The results show that:
+
+- At 50 × 50 and 100 × 100, sequential execution is faster than both parallel models.
+- At 200 × 200, both thread-per-day and thread-pool execution become faster than sequential execution.
+- At all larger tested grid sizes, both parallel models remain faster than sequential execution.
+
+Therefore, the smallest tested grid size at which a parallel version is faster than the sequential version is **200 × 200**, for both parallel models.
+
+#### Explanation of the results
+
+For small grids, the amount of work per simulation day is relatively small. Creating threads, distributing tasks and waiting for workers to finish introduces overhead. This overhead can be greater than the time saved by processing the grid in parallel. Consequently, sequential execution performs better for the 50 × 50 and 100 × 100 grids.
+
+As the grid size increases, the simulation requires more computation. The work becomes large enough for parallel processing to compensate for the additional overhead.
+
+The persistent thread pool avoids repeatedly creating and destroying worker threads. It creates its workers once and reuses them across simulation days, reducing thread-management overhead.
+
+However, the measurements do not show that the thread pool is consistently faster than thread-per-day execution. The pool was slightly faster at 500 × 500, while thread-per-day was faster at 750 × 750 and 1000 × 1000. These differences show that performance also depends on task scheduling, workload size and measurement variation.
+
+Overall, the experiment demonstrates that parallelism is most beneficial when the simulation workload is sufficiently large to outweigh the overhead of thread creation and task coordination.
+
+Graph: `results/graphs/part_d3_models.png`
+
+### Measurement Methodology
+
+The following methodology was used for all D3 experiments:
+
+- The machine has six physical cores and twelve logical CPUs.
+- Six workers were used for the parallel experiments.
+- Every configuration was repeated five times.
+- The median execution time is reported.
+- Spread is calculated as maximum time minus minimum time.
+- Grid initialization and thread-pool creation are outside the timed interval.
+- The timed interval covers the simulation loop, including daily lockdown updates.
+- CSV writing and graph generation are outside the timed interval.
+- All experiments were run on the same machine.
+
+### Reproducibility
+
+All three D3 experiments can be repeated using:
+
+```bash
+./scripts/run_d3.sh
+```

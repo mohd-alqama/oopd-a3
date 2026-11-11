@@ -64,6 +64,10 @@ struct Config {
     // Part D2: Weak-scaling benchmark mode.
     bool weak_scaling = false;
 
+    // Part D3: Chunking and partitioning benchmark mode.
+    bool d3_benchmark = false;
+    std::string d3_experiment = "chunks";
+
     bool help = false;
 };
 
@@ -114,6 +118,10 @@ inline void print_help() {
         << "\n"
         << "Part D2: Weak Scaling Options:\n"
         << "  --weak-scaling           Run weak-scaling benchmark\n"
+        << "\n"
+        << "Part D3: Chunking and Partitioning Options:\n"
+        << "  --d3                     Run Part D3 benchmark\n"
+        << "  --d3-experiment TYPE     chunks, partitions, or models\n"
         << "\n"
         << "  --help                   Show this help message\n";
 }
@@ -244,6 +252,14 @@ inline Config parse_arguments(int argc, char* argv[]) {
         else if (argument == "--weak-scaling") {
             config.weak_scaling = true;
         }
+
+        // Part D3: Chunking and partitioning benchmark arguments.
+        else if (argument == "--d3") {
+            config.d3_benchmark = true;
+        }
+        else if (argument == "--d3-experiment") {
+            config.d3_experiment = get_value();
+        }
         else {
             throw std::invalid_argument(
                 "Unknown argument: " + argument
@@ -332,6 +348,15 @@ inline Config parse_arguments(int argc, char* argv[]) {
     if (config.max_concurrent_runs == 0) {
         throw std::invalid_argument(
             "Maximum concurrent runs must be greater than zero"
+        );
+    }
+
+    // Part D3: Validate experiment selection.
+    if (config.d3_experiment != "chunks" &&
+        config.d3_experiment != "partitions" &&
+        config.d3_experiment != "models") {
+        throw std::invalid_argument(
+            "Invalid D3 experiment. Choose chunks, partitions, or models"
         );
     }
 

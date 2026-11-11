@@ -45,6 +45,12 @@ int main(int argc, char* argv[]) {
             return run_weak_scaling_benchmark(config);
         }
 
+        // Part D3: Run chunking and partitioning benchmarks.
+        // This must happen before creating the normal simulation.
+        if (config.d3_benchmark) {
+            return run_d3_benchmark(config);
+        }
+
         // Step 2: Create and initialize the grid.
         Grid initial_grid(config.size);
 
