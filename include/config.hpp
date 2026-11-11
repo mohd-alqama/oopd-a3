@@ -58,8 +58,11 @@ struct Config {
     std::size_t time_limit_seconds = 0;
     std::string sweep_output = "results/csv/part_c2_sweep.csv";
 
-    // Part D1: Performance benchmark mode.
+    // Part D1: Strong-scaling benchmark mode.
     bool benchmark = false;
+
+    // Part D2: Weak-scaling benchmark mode.
+    bool weak_scaling = false;
 
     bool help = false;
 };
@@ -106,8 +109,11 @@ inline void print_help() {
         << "  --time-limit SECONDS     Sweep time limit (0 = unlimited)\n"
         << "  --sweep-output FILE      Sweep results CSV file\n"
         << "\n"
-        << "Part D1: Performance Benchmark Options:\n"
-        << "  --benchmark              Run performance benchmark without CSV output\n"
+        << "Part D1: Strong Scaling Options:\n"
+        << "  --benchmark              Run strong-scaling benchmark\n"
+        << "\n"
+        << "Part D2: Weak Scaling Options:\n"
+        << "  --weak-scaling           Run weak-scaling benchmark\n"
         << "\n"
         << "  --help                   Show this help message\n";
 }
@@ -229,9 +235,14 @@ inline Config parse_arguments(int argc, char* argv[]) {
             config.sweep_output = get_value();
         }
 
-        // Part D1: Performance benchmark argument.
+        // Part D1: Strong-scaling benchmark argument.
         else if (argument == "--benchmark") {
             config.benchmark = true;
+        }
+
+        // Part D2: Weak-scaling benchmark argument.
+        else if (argument == "--weak-scaling") {
+            config.weak_scaling = true;
         }
         else {
             throw std::invalid_argument(

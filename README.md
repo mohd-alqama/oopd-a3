@@ -629,3 +629,121 @@ The graphs and summary can be regenerated using:
 ```bash
 python3 scripts/plot_d1.py
 ```
+
+## 11. Part D2 — Weak Scaling
+
+### Objective
+
+Measure weak-scaling performance by keeping the amount of work per worker approximately constant while increasing the number of worker threads and the total grid size.
+
+The experiment uses approximately one million cells per worker. The grid dimensions are increased as the worker count increases.
+
+### Experimental Configuration
+
+| Parameter | Value |
+|---|---:|
+| Worker counts | 1, 2, 4, 8, 16 |
+| Approximate cells per worker | 1,000,000 |
+| Simulation days | 200 |
+| Random seed | 42 |
+| Infection probability (beta) | 0.08 |
+| Infectious duration | 7 days |
+| Mortality probability (mu) | 0.01 |
+| Initially infected | 10 |
+| Vaccination fraction | 0 |
+| Mask factor | 1 |
+| Lockdown factor | 0.3 |
+| Lockdown activation threshold | 0.02 |
+| Lockdown deactivation threshold | 0.005 |
+| Snapshot writing | Disabled |
+| Partition strategy | Row strips |
+| Task execution | Persistent thread pool |
+| Repetitions per configuration | 5 |
+
+The grid dimensions are selected to keep the work per worker approximately constant:
+
+| Worker threads | Grid size | Total cells | Cells per worker |
+|---:|---:|---:|---:|
+| 1 | 1000 × 1000 | 1,000,000 | 1,000,000 |
+| 2 | 1414 × 1414 | 1,999,396 | 999,698 |
+| 4 | 2000 × 2000 | 4,000,000 | 1,000,000 |
+| 8 | 2828 × 2828 | 7,997,584 | 999,698 |
+| 16 | 4000 × 4000 | 16,000,000 | 1,000,000 |
+
+Grid initialization and thread-pool construction occur before timing. The measured interval covers the 200-day simulation loop, including the daily lockdown update.
+
+Each configuration was executed five times. The median execution time is used for calculating weak-scaling efficiency, while the minimum and maximum measurements show the observed spread.
+
+### Results
+
+| Worker threads | Median time (s) | Minimum (s) | Maximum (s) | Efficiency |
+|---:|---:|---:|---:|---:|
+| 1 | 4.251 | 4.181 | 4.655 | 100.00% |
+| 2 | 5.054 | 4.939 | 5.767 | 84.11% |
+| 4 | 6.654 | 6.272 | 7.187 | 63.89% |
+| 8 | 12.208 | 11.954 | 12.403 | 34.82% |
+| 16 | 22.921 | 21.110 | 23.307 | 18.55% |
+
+Weak-scaling efficiency is calculated using:
+
+\[
+E(T)=\frac{t_1}{t_T}\times100\%
+\]
+
+where \(t_1\) is the median execution time with one worker and \(t_T\) is the median execution time with \(T\) workers.
+
+For example, with four workers:
+
+\[
+E(4)=\frac{4.251110}{6.653814}\times100
+=63.89\%
+\]
+
+Ideal weak scaling would maintain approximately the same execution time as the worker count and total problem size increase, giving an efficiency close to 100%.
+
+### Graph
+
+The Python plotting script `scripts/plot_d2.py` generates:
+
+1. `part_d2_weak_scaling_efficiency.png` — measured weak-scaling efficiency with minimum-to-maximum timing variation.
+
+The graph is saved in `results/graphs/`.
+
+### Analysis
+
+The results show that weak-scaling efficiency decreases as the worker count and total grid size increase. Efficiency falls from 100% with one worker to 84.11% with two workers, 63.89% with four workers, 34.82% with eight workers and 18.55% with sixteen workers.
+
+The execution time also increases, from 4.251 seconds with one worker to 22.921 seconds with sixteen workers. Therefore, the simulation does not achieve ideal weak scaling, even though the amount of work per worker remains approximately constant.
+
+Several hardware factors can explain this behaviour:
+
+1. **Memory bandwidth:** Each simulation day reads the current grid and writes the next grid. As the total grid grows, memory traffic increases. The memory subsystem may not provide enough bandwidth to keep all workers supplied with data.
+2. **Cache capacity:** The CPU has 16 MiB of shared L3 cache. The larger grids exceed the available cache capacity, so more memory accesses must be served by main memory.
+3. **CPU resources:** The test machine has six physical cores and twelve logical CPUs. At sixteen workers, there are more worker threads than logical CPUs, leading to competition for CPU resources.
+4. **Synchronization and scheduling:** Workers must finish their assigned grid regions before the grids can be swapped. Task scheduling and coordination also contribute to execution time.
+
+### Relation to Gustafson's Law
+
+Gustafson's law describes how parallel speedup can improve when the problem size is increased with the number of processors, assuming the parallel workload scales effectively.
+
+In this experiment, the total grid size increases with the worker count while the work per worker remains approximately constant. This follows the scaled-problem approach underlying Gustafson's law.
+
+However, the measured efficiency decreases substantially rather than remaining near the ideal. This indicates that hardware limitations, particularly memory bandwidth, cache capacity and the available CPU resources, prevent the simulation from scaling ideally.
+
+The results demonstrate that increasing the number of workers and total problem size does not automatically provide proportional performance benefits.
+
+### Reproducibility
+
+The five-repeat benchmark can be executed using:
+
+```bash
+./scripts/run_d2.sh
+```
+
+Raw measurements are stored in `results/csv/part_d2_weak_scaling.csv`. The calculated median, minimum, maximum and efficiency values are stored in `results/csv/part_d2_summary.csv`.
+
+The graph and summary can be regenerated using:
+
+```bash
+python3 scripts/plot_d2.py
+```

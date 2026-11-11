@@ -39,6 +39,12 @@ int main(int argc, char* argv[]) {
             return run_performance_benchmark(config);
         }
 
+        // Part D2: Run the weak-scaling benchmark when requested.
+        // This must happen before creating the normal simulation.
+        if (config.weak_scaling) {
+            return run_weak_scaling_benchmark(config);
+        }
+
         // Step 2: Create and initialize the grid.
         Grid initial_grid(config.size);
 
