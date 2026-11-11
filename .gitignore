@@ -12,3 +12,19 @@ build/
 
 # Temporary files
 *.tmp
+*.temp
+*~
+
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Assignment data and generated results
+*.csv
+*.ppm
+*.png
+*.jpg
+*.jpeg
+
+# Assignment PDFs
+*.pdf

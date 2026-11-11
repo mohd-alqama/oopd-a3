@@ -7,6 +7,7 @@
 #include "snapshot_writer.hpp"
 #include "snapshot_manager.hpp"
 #include "sweep_runner.hpp"
+#include "benchmark_runner.hpp"
 
 #include <exception>
 #include <filesystem>
@@ -30,6 +31,12 @@ int main(int argc, char* argv[]) {
         // This must happen before creating the normal simulation.
         if (config.sweep) {
             return run_parameter_sweep(config);
+        }
+
+        // Part D1: Run the strong-scaling benchmark when requested.
+        // This must happen before creating the normal simulation.
+        if (config.benchmark) {
+            return run_performance_benchmark(config);
         }
 
         // Step 2: Create and initialize the grid.

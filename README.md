@@ -540,3 +540,92 @@ The following correctness checks have been performed:
 7. **Full parameter sweep:** All 27 combinations completed successfully, with zero failures and zero missing runs.
 8. **Final CSV verification:** The full sweep CSV contained 28 lines: one header and 27 result rows.
 9. **Compilation:** The project compiles using C++17 with `-Wall -Wextra -Wpedantic`.
+
+## 10. Part D1 — Strong Scaling
+
+### Objective
+
+Measure the strong-scaling performance of the pandemic simulation using a fixed workload while increasing the number of worker threads.
+
+### Experimental Configuration
+
+The experiment follows the assignment specification:
+
+| Parameter | Value |
+|---|---:|
+| Grid size | 4000 × 4000 |
+| Simulation days | 200 |
+| Worker counts | 1, 2, 4, 8, 16 |
+| Random seed | 42 |
+| Infection probability (beta) | 0.08 |
+| Infectious duration | 7 days |
+| Mortality probability (mu) | 0.01 |
+| Initially infected | 10 |
+| Vaccination fraction | 0 |
+| Mask factor | 1 |
+| Lockdown factor | 0.3 |
+| Lockdown activation threshold | 0.02 |
+| Lockdown deactivation threshold | 0.005 |
+| Snapshot writing | Disabled |
+| Partition strategy | Row strips |
+| Task execution | Persistent thread pool |
+
+The benchmark uses a fixed number of 200 simulation days. Grid initialization and thread-pool construction occur before timing. The measured interval covers the simulation loop, including the daily lockdown update.
+
+Each worker-count configuration was executed five times. The median execution time is used for the scaling calculations.
+
+### Results
+
+| Worker threads | Median time (s) | Minimum (s) | Maximum (s) | Speedup | Efficiency | Karp–Flatt |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 73.479 | 73.176 | 75.901 | 1.000 | 100.00% | — |
+| 2 | 42.959 | 42.057 | 43.530 | 1.710 | 85.52% | 0.1693 |
+| 4 | 26.868 | 26.494 | 28.983 | 2.735 | 68.37% | 0.1542 |
+| 8 | 19.046 | 18.892 | 19.578 | 3.858 | 48.23% | 0.1534 |
+| 16 | 18.876 | 17.245 | 19.603 | 3.893 | 24.33% | 0.2074 |
+
+### Graphs
+
+The Python plotting script `scripts/plot_d1.py` generates the following graphs:
+
+1. `part_d1_execution_time.png` — median execution time with minimum-to-maximum spread.
+2. `part_d1_speedup.png` — measured speedup compared with ideal linear speedup.
+3. `part_d1_efficiency.png` — parallel efficiency as worker count increases.
+4. `part_d1_karp_flatt.png` — Karp–Flatt estimated serial fraction.
+5. `part_d1_amdahl.png` — measured speedup compared with Amdahl's Law and ideal speedup.
+
+All graphs are saved in `results/graphs/`.
+
+### Analysis
+
+The simulation becomes faster as the number of worker threads increases. Speedup rises from 1.000 with one worker to 2.735 with four workers and 3.858 with eight workers.
+
+However, parallel efficiency decreases as the worker count increases. This is expected because adding workers does not produce a proportional increase in useful computation. Thread scheduling, task coordination, memory access and other parallel overheads limit the achievable speedup.
+
+The Karp–Flatt metric estimates the effective serial fraction and parallel overhead from the measured speedup. Its values are approximately 0.15 for two to eight workers, increasing to 0.2074 at sixteen workers. This indicates that the effective non-parallel portion and overhead become more significant at the highest tested worker count.
+
+Amdahl's Law provides a theoretical comparison between the measured speedup and the estimated serial fraction. The measured results demonstrate that speedup is limited by the serial portion of the workload and parallel overhead.
+
+### Behaviour Beyond the Physical Core Count
+
+The test machine has six physical CPU cores and twelve logical CPUs. With eight workers, the simulation achieves a median execution time of 19.046 seconds. Increasing the worker count to sixteen reduces the median only slightly, to 18.876 seconds.
+
+Although sixteen workers are faster in this experiment, the improvement is very small compared with the increase in worker count. Efficiency falls from 48.23% at eight workers to 24.33% at sixteen workers.
+
+This demonstrates diminishing returns when the number of worker threads exceeds the available physical and logical processing resources. Additional workers compete for CPU and memory resources, so they do not provide a proportional performance improvement.
+
+### Reproducibility
+
+The benchmark can be repeated using:
+
+```bash
+./scripts/run_d1.sh
+```
+
+Raw measurements are stored in `results/csv/part_d1_strong_scaling.csv`. The calculated median, spread, speedup, efficiency and Karp–Flatt values are stored in `results/csv/part_d1_summary.csv`.
+
+The graphs and summary can be regenerated using:
+
+```bash
+python3 scripts/plot_d1.py
+```
