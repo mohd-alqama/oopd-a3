@@ -78,6 +78,11 @@ int main(int argc, char* argv[]) {
             return run_e4_experiment();
         }
 
+        // Part E5: Run the standard SIR comparison.
+        if (config.e5_experiment) {
+            return run_e5_experiment();
+        }
+
         // Step 2: Create and initialize the grid.
         Grid initial_grid(config.size);
 

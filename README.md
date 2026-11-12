@@ -1586,3 +1586,87 @@ python3 scripts/plot_e4.py
 - `results/graphs/part_e4_peak_day.png` — peak timing graph.
 - `results/graphs/part_e4_total_infected.png` — total infections graph.
 - `scripts/plot_e4.py` — Python script used to generate the graphs.
+
+
+## 19. Part E5 – Grid Model vs Mathematical SIRD Model
+
+### Objective
+
+Compare the spatial grid-based pandemic simulation with a standard mathematical SIRD model using similar parameters. The comparison examines the susceptible (S), infected (I), recovered (R), and dead (D) populations over time.
+
+### Grid simulation
+
+The grid results from Part E1 were reused. The experiment uses:
+
+- Population: 1,000 × 1,000 = 1,000,000 people
+- Initial infected: 10
+- Infectious period: 7 days
+- Mortality probability: 0.01
+- Infection probability per infected neighbour: β = 0.08
+- Mask factor: 1.0
+- Lockdown factor: 0.3
+- Lockdown activation threshold: 0.02
+- Lockdown deactivation threshold: 0.005
+- Random seeds: 42–51 (10 runs)
+
+The daily mean and population standard deviation of S, I, R, and D were taken from the Part E1 summary CSV.
+
+### Mathematical SIRD model
+
+The mathematical model uses the following differential equations:
+
+\[
+\frac{dS}{dt}=-\beta_s\frac{SI}{P}
+\]
+
+\[
+\frac{dI}{dt}=\beta_s\frac{SI}{P}-\gamma I
+\]
+
+\[
+\frac{dR}{dt}=(1-\mu)\gamma I
+\]
+
+\[
+\frac{dD}{dt}=\mu\gamma I
+\]
+
+where:
+
+- \(P=1,000,000\) is the total population.
+- \(\beta_s=0.64\) per day is the approximate transmission rate.
+- \(\gamma=1/7\) per day is the removal rate.
+- \(\mu=0.01\) is the mortality fraction.
+
+The approximate transmission rate of 0.64 is based on eight possible Moore-neighbour contacts, each with infection probability 0.08. This is an approximation, not an exact conversion of the grid model's infection process.
+
+The same lockdown thresholds and factor were applied to the mathematical model. The equations were solved numerically using fourth-order Runge–Kutta integration with a time step of 0.1 day. Results were recorded daily.
+
+### Results
+
+The comparison data was saved in:
+
+`results/csv/part_e5_comparison.csv`
+
+Four graphs were generated:
+
+- `results/graphs/part_e5_s.png`
+- `results/graphs/part_e5_i.png`
+- `results/graphs/part_e5_r.png`
+- `results/graphs/part_e5_d.png`
+
+Each graph shows the grid model's mean across 10 runs, its ±1 standard deviation range, and the mathematical SIRD curve.
+
+The grid ensemble ran for 1,750 days until no infected people remained. The mathematical SIRD model reached its stopping threshold after 952 days. The mathematical model therefore has constant final values in the comparison CSV after its integration stops.
+
+### Discussion
+
+The two models are not expected to produce identical epidemic curves.
+
+1. **Spatial infection:** In the grid model, a person can only be infected by infected neighbours. The mathematical SIRD model assumes homogeneous mixing, so infection is represented through the population-wide term \(SI/P\).
+2. **Randomness:** The grid model is stochastic. Its results vary with the random seed, which is why the graphs show the mean and standard deviation of 10 runs. The mathematical model is deterministic.
+3. **Infectious period:** The grid model uses a fixed infectious period of seven days. The SIRD equations use a continuous removal rate \(\gamma=1/7\), which represents an exponential removal process rather than a fixed period.
+4. **Approximate transmission rate:** The value \(\beta_s=0.64\) is only an approximate mapping from the eight possible neighbours. Local spatial correlations and the probability of infection from multiple neighbours make the grid transmission process different.
+5. **Lockdown timing:** The models can cross the lockdown thresholds on different days because their infection curves differ. Consequently, the reduction in transmission may begin at different times.
+
+Overall, the comparison demonstrates how spatial restrictions, stochastic behaviour, and different assumptions about infectious periods affect epidemic dynamics. The mathematical SIRD model provides a useful population-level approximation, while the grid model represents local transmission between neighbouring individuals.

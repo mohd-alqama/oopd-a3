@@ -360,7 +360,6 @@ inline int run_e1_experiment() {
     return 0;
 }
 
-
 // ============================================================
 // Part E2: Vary the infection probability (beta)
 // ============================================================
@@ -736,7 +735,6 @@ inline int run_e2_experiment() {
     return 0;
 }
 
-
 // ============================================================
 // Part E3: Vary the vaccination level
 // ============================================================
@@ -1104,7 +1102,6 @@ inline int run_e3_experiment() {
     return 0;
 }
 
-
 // ============================================================
 // Part E4: Masks and lockdown experiment
 // ============================================================
@@ -1448,6 +1445,290 @@ inline int run_e4_experiment() {
               << runs_filename << '\n';
     std::cout << "Averages and spread: "
               << summary_filename << '\n';
+
+    return 0;
+}
+
+// ============================================================
+// Part E5: Compare the grid model with the mathematical SIRD model
+// ============================================================
+
+#include "sir_model.hpp"
+
+// One daily row from the E1 ensemble summary.
+struct E5GridDailyRecord {
+    std::size_t day = 0;
+    double mean_s = 0.0;
+    double sd_s = 0.0;
+    double mean_i = 0.0;
+    double sd_i = 0.0;
+    double mean_r = 0.0;
+    double sd_r = 0.0;
+    double mean_d = 0.0;
+    double sd_d = 0.0;
+};
+
+// Read the E1 summary CSV. E1 stores the ensemble mean and population SD.
+inline std::vector<E5GridDailyRecord> read_e5_grid_summary(
+    const std::string& filename
+) {
+    std::ifstream input(filename);
+
+    if (!input.is_open()) {
+        throw std::runtime_error(
+            "Could not open " + filename +
+            ". Run Part E1 first so its grid results are available."
+        );
+    }
+
+    std::string line;
+    std::getline(input, line); // Skip the CSV header.
+
+    std::vector<E5GridDailyRecord> records;
+
+    while (std::getline(input, line)) {
+        if (line.empty()) {
+            continue;
+        }
+
+        std::vector<double> values;
+        std::size_t start = 0;
+
+        while (true) {
+            const std::size_t comma = line.find(',', start);
+            const std::string field = line.substr(
+                start,
+                comma == std::string::npos
+                    ? std::string::npos
+                    : comma - start
+            );
+
+            values.push_back(std::stod(field));
+
+            if (comma == std::string::npos) {
+                break;
+            }
+
+            start = comma + 1;
+        }
+
+        if (values.size() != 11) {
+            throw std::runtime_error(
+                "Unexpected column count in E1 summary CSV."
+            );
+        }
+
+        E5GridDailyRecord record;
+        record.day = static_cast<std::size_t>(values[0]);
+        record.mean_s = values[1];
+        record.sd_s = values[2];
+        record.mean_i = values[3];
+        record.sd_i = values[4];
+        record.mean_r = values[5];
+        record.sd_r = values[6];
+        record.mean_d = values[9];
+        record.sd_d = values[10];
+
+        records.push_back(record);
+    }
+
+    if (records.empty()) {
+        throw std::runtime_error(
+            "E1 summary CSV contains no daily records."
+        );
+    }
+
+    return records;
+}
+
+// Run the deterministic mathematical SIRD model and record one row per day.
+inline std::vector<SIRDState> run_e5_sird_model(
+    std::size_t maximum_days
+) {
+    constexpr double POPULATION = 1000000.0;
+    constexpr double INITIAL_INFECTED = 10.0;
+    constexpr double INITIAL_SUSCEPTIBLE =
+        POPULATION - INITIAL_INFECTED;
+    constexpr double MORTALITY = 0.01;
+
+    // Approximate conversion from the grid's per-neighbour probability
+    // to a homogeneous-mixing contact rate: 8 neighbours * 0.08.
+    // This is a modelling approximation, not an exact equivalence.
+    constexpr double SIR_BETA = 8.0 * 0.08;
+    constexpr double GAMMA = 1.0 / 7.0;
+
+    constexpr double MASK_FACTOR = 1.0;
+    constexpr double LOCKDOWN_FACTOR = 0.3;
+    constexpr double LOCKDOWN_ON = 0.02;
+    constexpr double LOCKDOWN_OFF = 0.005;
+
+    constexpr double TIME_STEP = 0.1;
+    constexpr std::size_t STEPS_PER_DAY = 10;
+    constexpr double INFECTED_CUTOFF = 1.0e-6;
+
+    const SIRDParameters parameters{
+        POPULATION,
+        SIR_BETA,
+        GAMMA,
+        MORTALITY
+    };
+
+    const SIRDModel model(parameters);
+
+    SIRDState state{
+        INITIAL_SUSCEPTIBLE,
+        INITIAL_INFECTED,
+        0.0,
+        0.0
+    };
+
+    std::vector<SIRDState> daily_records;
+    daily_records.reserve(maximum_days + 1);
+    daily_records.push_back(state); // Day zero.
+
+    bool lockdown_active = false;
+
+    for (std::size_t day = 1; day <= maximum_days; ++day) {
+        double beta_eff = SIR_BETA * MASK_FACTOR;
+
+        if (lockdown_active) {
+            beta_eff *= LOCKDOWN_FACTOR;
+        }
+
+        // Keep beta_eff fixed during this day. A lockdown decision based
+        // on today's final totals is applied from the following day.
+        for (std::size_t step = 0; step < STEPS_PER_DAY; ++step) {
+            state = model.integrate(state, beta_eff, TIME_STEP);
+        }
+
+        daily_records.push_back(state);
+
+        const double infected_fraction =
+            state.infected / POPULATION;
+
+        if (!lockdown_active &&
+            infected_fraction > LOCKDOWN_ON) {
+            lockdown_active = true;
+        } else if (lockdown_active &&
+                   infected_fraction < LOCKDOWN_OFF) {
+            lockdown_active = false;
+        }
+
+        if (state.infected < INFECTED_CUTOFF) {
+            break;
+        }
+    }
+
+    return daily_records;
+}
+
+// Run Part E5. This reuses the ten-seed E1 results rather than repeating
+// the expensive 1000 x 1000 grid simulations.
+inline int run_e5_experiment() {
+    constexpr std::size_t POPULATION = 1000000;
+
+    const std::string grid_summary_filename =
+        "results/csv/part_e1_summary.csv";
+
+    const std::string output_directory = "results/csv";
+    const std::string comparison_filename =
+        output_directory + "/part_e5_comparison.csv";
+
+    std::filesystem::create_directories(output_directory);
+
+    std::cout << "\nPart E5: Grid Model vs Mathematical SIRD Model\n";
+    std::cout << "-----------------------------------------------\n";
+    std::cout << "Population: " << POPULATION << '\n';
+    std::cout << "Grid data: " << grid_summary_filename << '\n';
+    std::cout << "Mathematical model: SIRD with RK4 integration\n";
+    std::cout << "Approximate SIR beta: 0.64 per day\n";
+    std::cout << "Removal rate gamma: 1/7 per day\n";
+    std::cout << "Mortality: 0.01\n";
+    std::cout << "Lockdown factor: 0.3\n";
+    std::cout << "Lockdown thresholds: 0.02 / 0.005\n\n";
+
+    const std::vector<E5GridDailyRecord> grid_records =
+        read_e5_grid_summary(grid_summary_filename);
+
+    const std::size_t grid_maximum_day =
+        grid_records.back().day;
+
+    const std::vector<SIRDState> sir_records =
+        run_e5_sird_model(grid_maximum_day);
+
+    const std::size_t sir_maximum_day =
+        sir_records.size() - 1;
+
+    const std::size_t maximum_day =
+        std::max(grid_maximum_day, sir_maximum_day);
+
+    std::ofstream output(comparison_filename);
+
+    if (!output.is_open()) {
+        throw std::runtime_error(
+            "Could not open E5 comparison CSV file."
+        );
+    }
+
+    output
+        << "day,"
+        << "grid_mean_S,grid_sd_S,sird_S,"
+        << "grid_mean_I,grid_sd_I,sird_I,"
+        << "grid_mean_R,grid_sd_R,sird_R,"
+        << "grid_mean_D,grid_sd_D,sird_D\n";
+
+    output << std::setprecision(10);
+
+    for (std::size_t day = 0; day <= maximum_day; ++day) {
+        // The E1 summary contains every day through grid_maximum_day.
+        // If the SIRD solution runs longer, retain the final grid values.
+        const std::size_t grid_index =
+            std::min(day, grid_records.size() - 1);
+
+        // Likewise, hold the final SIRD state if the grid runs longer.
+        const std::size_t sir_index =
+            std::min(day, sir_records.size() - 1);
+
+        const E5GridDailyRecord& grid =
+            grid_records[grid_index];
+
+        const SIRDState& sir =
+            sir_records[sir_index];
+
+        output
+            << day << ','
+            << grid.mean_s << ','
+            << grid.sd_s << ','
+            << sir.susceptible << ','
+            << grid.mean_i << ','
+            << grid.sd_i << ','
+            << sir.infected << ','
+            << grid.mean_r << ','
+            << grid.sd_r << ','
+            << sir.recovered << ','
+            << grid.mean_d << ','
+            << grid.sd_d << ','
+            << sir.dead
+            << '\n';
+    }
+
+    if (!output) {
+        throw std::runtime_error(
+            "Failed while writing E5 comparison CSV."
+        );
+    }
+
+    output.close();
+
+    std::cout << "E5 experiment completed successfully.\n";
+    std::cout << "Grid ensemble days: " << grid_maximum_day << '\n';
+    std::cout << "SIRD model days: " << sir_maximum_day << '\n';
+    std::cout << "Comparison rows: " << maximum_day + 1 << '\n';
+    std::cout << "Comparison CSV: " << comparison_filename << '\n';
+    std::cout << "\nNote: beta=0.64/day is an approximate mapping from\n";
+    std::cout << "eight possible grid neighbours at probability 0.08.\n";
+    std::cout << "The grid and homogeneous-mixing SIRD models are not\n";
+    std::cout << "expected to produce identical epidemic curves.\n";
 
     return 0;
 }
