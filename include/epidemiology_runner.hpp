@@ -736,4 +736,369 @@ inline int run_e2_experiment() {
     return 0;
 }
 
+// ============================================================
+// Part E3: Vary the vaccination level
+// ============================================================
+
+// Results from one E3 vaccination simulation.
+struct E3RunResult {
+    double vaccination = 0.0;
+    std::uint64_t seed = 0;
+    std::size_t peak_infected = 0;
+    std::uint64_t peak_day = 0;
+    std::size_t total_infected = 0;
+    std::size_t total_deaths = 0;
+    std::uint64_t days_simulated = 0;
+};
+
+inline double e3_mean(const std::vector<double>& values) {
+    if (values.empty()) {
+        return 0.0;
+    }
+
+    double total = 0.0;
+    for (double value : values) {
+        total += value;
+    }
+
+    return total / static_cast<double>(values.size());
+}
+
+inline double e3_standard_deviation(
+    const std::vector<double>& values,
+    double mean
+) {
+    if (values.empty()) {
+        return 0.0;
+    }
+
+    double squared_difference_total = 0.0;
+    for (double value : values) {
+        const double difference = value - mean;
+        squared_difference_total += difference * difference;
+    }
+
+    return std::sqrt(
+        squared_difference_total /
+        static_cast<double>(values.size())
+    );
+}
+
+// Run one simulation for a particular vaccination fraction and seed.
+inline E3RunResult run_e3_simulation(
+    double vaccination,
+    std::uint64_t seed
+) {
+    constexpr std::size_t GRID_SIZE = 500;
+    constexpr std::size_t INITIAL_INFECTED = 10;
+    constexpr std::size_t INFECTIOUS_DAYS = 7;
+
+    constexpr double BETA = 0.08;
+    constexpr double MORTALITY = 0.01;
+    constexpr double MASK_FACTOR = 1.0;
+    constexpr double LOCKDOWN_FACTOR = 0.3;
+    constexpr double LOCKDOWN_ON = 0.02;
+    constexpr double LOCKDOWN_OFF = 0.005;
+
+    Grid initial_grid(GRID_SIZE);
+
+    // Vaccination is applied before initially infected people are selected.
+    Initialization::initialize(
+        initial_grid,
+        vaccination,
+        INITIAL_INFECTED,
+        seed
+    );
+
+    Simulation simulation(
+        std::move(initial_grid),
+        seed,
+        INFECTIOUS_DAYS,
+        MORTALITY,
+        BETA,
+        MASK_FACTOR,
+        LOCKDOWN_FACTOR,
+        LOCKDOWN_ON,
+        LOCKDOWN_OFF
+    );
+
+    E3RunResult result;
+    result.vaccination = vaccination;
+    result.seed = seed;
+
+    const Statistics initial_stats = simulation.get_statistics();
+    result.peak_infected = initial_stats.infected;
+    result.peak_day = 0;
+
+    // Continue until no infected people remain.
+    while (true) {
+        ++result.days_simulated;
+
+        const double beta_eff = simulation.effective_beta();
+
+        const Statistics statistics = simulation.simulate_day(
+            result.days_simulated,
+            beta_eff
+        );
+
+        if (statistics.infected > result.peak_infected) {
+            result.peak_infected = statistics.infected;
+            result.peak_day = result.days_simulated;
+        }
+
+        simulation.update_lockdown(statistics);
+
+        if (statistics.infected == 0) {
+            // Exclude people vaccinated before the epidemic began.
+            result.total_infected =
+                GRID_SIZE * GRID_SIZE
+                - statistics.susceptible
+                - statistics.vaccinated;
+
+            result.total_deaths = statistics.dead;
+            break;
+        }
+    }
+
+    return result;
+}
+
+// Run Part E3 across vaccination levels and ten independent seeds.
+inline int run_e3_experiment() {
+    constexpr std::size_t GRID_SIZE = 500;
+    constexpr std::size_t RUNS_PER_LEVEL = 10;
+    constexpr std::uint64_t FIRST_SEED = 42;
+
+    const std::vector<double> vaccination_values = {
+        0.0, 0.1, 0.2, 0.3, 0.4,
+        0.5, 0.6, 0.7, 0.8, 0.9
+    };
+
+    const std::string output_directory = "results/csv";
+
+    const std::string runs_filename =
+        output_directory + "/part_e3_runs.csv";
+
+    const std::string summary_filename =
+        output_directory + "/part_e3_summary.csv";
+
+    std::filesystem::create_directories(output_directory);
+
+    std::cout << "\nPart E3: Vaccination Experiment\n";
+    std::cout << "-------------------------------\n";
+    std::cout << "Grid size: " << GRID_SIZE
+              << " x " << GRID_SIZE << '\n';
+    std::cout << "Beta: 0.08\n";
+    std::cout << "Vaccination levels: ";
+
+    for (std::size_t i = 0; i < vaccination_values.size(); ++i) {
+        std::cout << vaccination_values[i];
+
+        if (i + 1 < vaccination_values.size()) {
+            std::cout << ", ";
+        }
+    }
+
+    std::cout << '\n';
+    std::cout << "Runs per vaccination level: "
+              << RUNS_PER_LEVEL << '\n';
+    std::cout << "Total simulations: "
+              << vaccination_values.size() * RUNS_PER_LEVEL << '\n';
+    std::cout << "Seeds: " << FIRST_SEED << " to "
+              << FIRST_SEED + RUNS_PER_LEVEL - 1 << "\n\n";
+
+    std::vector<E3RunResult> all_results;
+    all_results.reserve(
+        vaccination_values.size() * RUNS_PER_LEVEL
+    );
+
+    std::size_t completed_runs = 0;
+    const std::size_t total_runs =
+        vaccination_values.size() * RUNS_PER_LEVEL;
+
+    for (double vaccination : vaccination_values) {
+        std::cout << "\nTesting vaccination = "
+                  << vaccination << '\n';
+
+        for (std::size_t run_number = 0;
+             run_number < RUNS_PER_LEVEL;
+             ++run_number) {
+
+            const std::uint64_t seed = FIRST_SEED + run_number;
+
+            std::cout << "  Simulation "
+                      << run_number + 1 << "/"
+                      << RUNS_PER_LEVEL
+                      << " (seed " << seed << ")...\n";
+
+            E3RunResult result =
+                run_e3_simulation(vaccination, seed);
+
+            std::cout << "    Days: " << result.days_simulated
+                      << " | Peak infected: "
+                      << result.peak_infected
+                      << " on day " << result.peak_day
+                      << " | Total infected: "
+                      << result.total_infected
+                      << " | Deaths: "
+                      << result.total_deaths
+                      << '\n';
+
+            all_results.push_back(std::move(result));
+
+            ++completed_runs;
+
+            std::cout << "  Overall progress: "
+                      << completed_runs << "/"
+                      << total_runs << '\n';
+        }
+    }
+
+    // Write the individual simulation results.
+    std::ofstream runs_file(runs_filename);
+
+    if (!runs_file.is_open()) {
+        throw std::runtime_error(
+            "Could not open E3 runs CSV file"
+        );
+    }
+
+    runs_file
+        << "vaccination,seed,peak_infected,peak_day,"
+        << "total_infected,total_deaths,days_simulated\n";
+
+    runs_file << std::setprecision(10);
+
+    for (const E3RunResult& result : all_results) {
+        runs_file
+            << result.vaccination << ','
+            << result.seed << ','
+            << result.peak_infected << ','
+            << result.peak_day << ','
+            << result.total_infected << ','
+            << result.total_deaths << ','
+            << result.days_simulated
+            << '\n';
+    }
+
+    if (!runs_file) {
+        throw std::runtime_error(
+            "Failed while writing E3 runs CSV"
+        );
+    }
+
+    runs_file.close();
+
+    // Write averages and population standard deviations
+    // for each vaccination level.
+    std::ofstream summary_file(summary_filename);
+
+    if (!summary_file.is_open()) {
+        throw std::runtime_error(
+            "Could not open E3 summary CSV file"
+        );
+    }
+
+    summary_file
+        << "vaccination,"
+        << "mean_peak_infected,sd_peak_infected,"
+        << "mean_peak_day,sd_peak_day,"
+        << "mean_total_infected,sd_total_infected,"
+        << "mean_total_deaths,sd_total_deaths,"
+        << "mean_days,sd_days\n";
+
+    summary_file << std::setprecision(10);
+
+    for (double vaccination : vaccination_values) {
+        std::vector<double> peak_infected_values;
+        std::vector<double> peak_day_values;
+        std::vector<double> total_infected_values;
+        std::vector<double> total_deaths_values;
+        std::vector<double> days_values;
+
+        for (const E3RunResult& result : all_results) {
+            if (result.vaccination != vaccination) {
+                continue;
+            }
+
+            peak_infected_values.push_back(
+                static_cast<double>(result.peak_infected)
+            );
+
+            peak_day_values.push_back(
+                static_cast<double>(result.peak_day)
+            );
+
+            total_infected_values.push_back(
+                static_cast<double>(result.total_infected)
+            );
+
+            total_deaths_values.push_back(
+                static_cast<double>(result.total_deaths)
+            );
+
+            days_values.push_back(
+                static_cast<double>(result.days_simulated)
+            );
+        }
+
+        const double mean_peak =
+            e3_mean(peak_infected_values);
+
+        const double mean_peak_day =
+            e3_mean(peak_day_values);
+
+        const double mean_total =
+            e3_mean(total_infected_values);
+
+        const double mean_deaths =
+            e3_mean(total_deaths_values);
+
+        const double mean_days =
+            e3_mean(days_values);
+
+        summary_file
+            << vaccination << ','
+            << mean_peak << ','
+            << e3_standard_deviation(
+                peak_infected_values, mean_peak
+            ) << ','
+            << mean_peak_day << ','
+            << e3_standard_deviation(
+                peak_day_values, mean_peak_day
+            ) << ','
+            << mean_total << ','
+            << e3_standard_deviation(
+                total_infected_values, mean_total
+            ) << ','
+            << mean_deaths << ','
+            << e3_standard_deviation(
+                total_deaths_values, mean_deaths
+            ) << ','
+            << mean_days << ','
+            << e3_standard_deviation(
+                days_values, mean_days
+            )
+            << '\n';
+    }
+
+    if (!summary_file) {
+        throw std::runtime_error(
+            "Failed while writing E3 summary CSV"
+        );
+    }
+
+    summary_file.close();
+
+    std::cout << "\nE3 experiment completed successfully.\n";
+    std::cout << "Completed simulations: "
+              << all_results.size() << '\n';
+    std::cout << "Individual results: "
+              << runs_filename << '\n';
+    std::cout << "Averages and spread: "
+              << summary_filename << '\n';
+
+    return 0;
+}
+
 #endif

@@ -68,6 +68,11 @@ int main(int argc, char* argv[]) {
             return run_e2_experiment();
         }
 
+        // Part E3: Run the vaccination experiment.
+        if (config.e3_experiment) {
+            return run_e3_experiment();
+        }
+
         // Step 2: Create and initialize the grid.
         Grid initial_grid(config.size);
 

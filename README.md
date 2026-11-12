@@ -1409,3 +1409,78 @@ Output files:
 - `results/csv/part_e2_runs.csv`
 - `results/csv/part_e2_summary.csv`
 - Three PNG graphs in `results/graphs/`
+
+
+
+## 17. Part E3 — Vaccination and Herd Immunity
+
+### Objective
+
+This experiment investigates how vaccination changes the spread of infection in the grid-based pandemic simulation. It estimates the vaccination level at which outbreaks become substantially smaller.
+
+### Experimental setup
+
+- Grid size: 500 × 500 (250,000 people)
+- Vaccination levels: 0% to 90%, in increments of 10%
+- Runs per vaccination level: 10
+- Random seeds: 42–51
+- Transmission probability (beta): 0.08
+- Initially infected people: 10
+- Infectious period: 7 days
+- Mortality probability: 0.01
+- Mask factor: 1.0
+- Lockdown factor: 0.3
+- Lockdown activation threshold: 0.02
+- Lockdown deactivation threshold: 0.005
+
+For each run, vaccination is performed before the initial infections are introduced. Each simulation continues until no infected people remain.
+
+### Measurements
+
+For every simulation, the program records:
+- Peak number of simultaneously infected people.
+- Day on which the infection peak occurs.
+- Total number of people infected during the outbreak.
+- Total deaths.
+- Number of days until the outbreak ends.
+
+The summary CSV reports the mean and population standard deviation for each measurement at every vaccination level.
+
+### Results
+
+| Vaccination | Mean peak infected | Mean total infected | Mean deaths |
+|---:|---:|---:|---:|
+| 0% | 5193.8 | 236809.5 | 2318.4 |
+| 10% | 4754.3 | 218130.9 | 2161.6 |
+| 20% | 3415.0 | 188936.9 | 1870.9 |
+| 30% | 1543.4 | 136629.1 | 1351.5 |
+| 40% | 100.8 | 1431.0 | 16.1 |
+| 50% | 42.6 | 202.6 | 1.6 |
+| 60% | 31.8 | 83.5 | 0.9 |
+| 70% | 25.8 | 44.4 | 0.1 |
+| 80% | 18.0 | 22.5 | 0.2 |
+| 90% | 12.4 | 14.1 | 0.2 |
+
+### Interpretation
+
+Vaccination substantially reduces the spread of infection. The largest reduction occurs between 30% and 40% vaccination: mean total infections decrease from 136629.1 to 1431.0.
+
+At 50% vaccination, mean total infections fall further to 202.6, compared with 236809.5 when no vaccination is used. Deaths also decrease considerably.
+
+These results suggest that the transition to strongly suppressed outbreaks occurs between 30% and 50% vaccination under the tested grid settings. At 40%, outbreaks are greatly reduced but still occur. At 50% and above, outbreaks remain very small in these experiments.
+
+This is an estimate for this particular grid model and parameter configuration, not a universal herd-immunity threshold. The model's local-neighbour infection mechanism and the tested random seeds influence the result.
+
+### Graphs
+
+The following graphs show the effect of vaccination:
+
+- `results/graphs/part_e3_peak_infected.png`
+- `results/graphs/part_e3_total_infected.png`
+- `results/graphs/part_e3_total_deaths.png`
+
+### Output files
+
+- `results/csv/part_e3_runs.csv` — individual results for all 100 simulations.
+- `results/csv/part_e3_summary.csv` — averages and population standard deviations.
+- `scripts/plot_e3.py` — script used to generate the graphs.
