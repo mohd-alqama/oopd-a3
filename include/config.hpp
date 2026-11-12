@@ -1,3 +1,4 @@
+
 #ifndef CONFIG_HPP
 #define CONFIG_HPP
 
@@ -76,6 +77,9 @@ struct Config {
     // Part E1: Epidemiology experiment.
     bool e1_experiment = false;
 
+    // Part E2: Infection probability experiment.
+    bool e2_experiment = false;
+
     bool help = false;
 };
 
@@ -139,6 +143,9 @@ inline void print_help() {
         << "\n"
         << "Part E1: Epidemiology Options:\n"
         << "  --e1                     Run Part E1 epidemiology experiment\n"
+        << "\n"
+        << "Part E2: Infection Probability Options:\n"
+        << "  --e2                     Run Part E2 beta experiment\n"
         << "\n"
         << "  --help                   Show this help message\n";
 }
@@ -291,6 +298,11 @@ inline Config parse_arguments(int argc, char* argv[]) {
         // Part E1: Epidemiology experiment argument.
         else if (argument == "--e1") {
             config.e1_experiment = true;
+        }
+
+        // Part E2: Infection probability experiment argument.
+        else if (argument == "--e2") {
+            config.e2_experiment = true;
         }
         else {
             throw std::invalid_argument(

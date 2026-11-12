@@ -1315,3 +1315,97 @@ python3 scripts/plot_e1.py
 The C++ implementation is in `include/epidemiology_runner.hpp`, and the plotting script is `scripts/plot_e1.py`.
 
 The CSV data and generated graph images are retained locally for the assignment submission and excluded from the GitHub repository according to the submission requirements.
+
+
+
+## 16. Part E2 — Effect of Infection Probability (Beta)
+
+### Objective
+
+Investigate how changing the infection probability (beta) affects the spread of the epidemic. The experiment identifies the range in which outbreaks change from small, short-lived events to large epidemics.
+
+### Experimental Setup
+
+- Grid size: 500 x 500 (250,000 people)
+- Initially infected: 10
+- Infectious period: 7 days
+- Mortality probability: 0.01
+- Vaccination fraction: 0.0
+- Mask factor: 1.0
+- Lockdown factor: 0.3
+- Lockdown activation threshold: 0.02
+- Lockdown deactivation threshold: 0.005
+- Beta values: 0.01, 0.02, 0.03, 0.04, 0.06, 0.08
+- Independent seeds per beta: 10 (seeds 42–51)
+- Total simulations: 60
+
+All parameters other than beta were kept constant. Each simulation continued until no infected people remained.
+
+### Methodology
+
+For each beta value, ten simulations were performed using different deterministic seeds.
+
+The following metrics were recorded for every simulation:
+
+- Peak infected population and the day of the peak.
+- Total number of people infected during the epidemic.
+- Total deaths.
+- Number of days until the epidemic ended.
+
+For every beta value, the mean and population standard deviation were calculated across the ten runs.
+
+The total infected count excludes people vaccinated before the simulation. It is calculated as:
+
+Total infected = population - final susceptible - final vaccinated
+
+### Results
+
+| Beta | Mean peak infected | SD peak infected | Mean total infected | SD total infected | Mean deaths | Mean duration (days) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0.01 | 14.9 | 2.59 | 18.0 | 4.00 | 0.2 | 18.4 |
+| 0.02 | 22.5 | 3.67 | 48.8 | 11.21 | 0.3 | 33.7 |
+| 0.03 | 40.6 | 8.32 | 228.5 | 71.80 | 2.1 | 84.5 |
+| 0.04 | 483.6 | 107.24 | 70,874.7 | 22,817.91 | 713.4 | 2,793.1 |
+| 0.06 | 4,582.6 | 511.06 | 237,676.6 | 1,299.74 | 2,373.6 | 860.6 |
+| 0.08 | 5,193.8 | 158.71 | 236,809.5 | 4,781.44 | 2,318.4 | 734.8 |
+
+### Graphs
+
+The following graphs show the effect of beta on the epidemic:
+
+1. `results/graphs/part_e2_peak_infected.png` — mean peak infected population with standard deviation.
+2. `results/graphs/part_e2_total_infected.png` — mean total infected population with standard deviation.
+3. `results/graphs/part_e2_duration.png` — mean epidemic duration with standard deviation.
+
+### Observations and Interpretation
+
+- At beta = 0.01 and 0.02, outbreaks remain small. The mean total infected populations are 18 and 48.8 people, respectively.
+- At beta = 0.03, the mean total infected population increases to 228.5, but the outbreaks remain relatively limited.
+- Between beta = 0.03 and 0.04, a substantial change occurs. Mean total infections increase from 228.5 to 70,874.7.
+- At beta = 0.04, epidemic duration is highly variable, with a mean of 2,793.1 days and a standard deviation of 1,265.8 days.
+- At beta = 0.06 and 0.08, the mean peak infected populations exceed 4,500 people, and approximately 237,000 people are infected in total.
+- The mean epidemic duration at beta = 0.06 and 0.08 is shorter than at beta = 0.04, despite their higher peaks.
+
+The results suggest that the transition from small outbreaks to large epidemics occurs between beta = 0.03 and 0.04 under the tested conditions. This is an experimentally observed range, not an exact theoretical threshold.
+
+The variation between seeds also demonstrates the importance of using multiple independent runs rather than relying on a single simulation.
+
+### Reproducibility
+
+Run the experiment:
+
+```bash
+./build/pandemic --e2
+```
+
+Generate the graphs:
+
+```bash
+python3 scripts/plot_e2.py
+```
+
+Output files:
+
+- `results/csv/part_e2_runs.csv`
+- `results/csv/part_e2_summary.csv`
+- Three PNG graphs in `results/graphs/`

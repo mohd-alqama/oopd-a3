@@ -63,6 +63,11 @@ int main(int argc, char* argv[]) {
             return run_e1_experiment();
         }
 
+        // Part E2: Run the infection probability experiment.
+        if (config.e2_experiment) {
+            return run_e2_experiment();
+        }
+
         // Step 2: Create and initialize the grid.
         Grid initial_grid(config.size);
 
