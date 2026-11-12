@@ -83,6 +83,9 @@ struct Config {
     // Part E3: Vaccination experiment.
     bool e3_experiment = false;
 
+    // Part E4: Masks and lockdown experiment.
+    bool e4_experiment = false;
+
     bool help = false;
 };
 
@@ -152,6 +155,9 @@ inline void print_help() {
         << "\n"
         << "Part E3: Vaccination Options:\n"
         << "  --e3                     Run Part E3 vaccination experiment\n"
+        << "\n"
+        << "Part E4: Masks and Lockdown Options:\n"
+        << "  --e4                     Run Part E4 masks and lockdown experiment\n"
         << "\n"
         << "  --help                   Show this help message\n";
 }
@@ -314,6 +320,11 @@ inline Config parse_arguments(int argc, char* argv[]) {
         // Part E3: Vaccination experiment argument.
         else if (argument == "--e3") {
             config.e3_experiment = true;
+        }
+
+        // Part E4: Masks and lockdown experiment argument.
+        else if (argument == "--e4") {
+            config.e4_experiment = true;
         }
         else {
             throw std::invalid_argument(

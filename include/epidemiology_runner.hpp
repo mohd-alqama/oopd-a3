@@ -1,4 +1,3 @@
-
 #ifndef EPIDEMIOLOGY_RUNNER_HPP
 #define EPIDEMIOLOGY_RUNNER_HPP
 
@@ -360,6 +359,7 @@ inline int run_e1_experiment() {
 
     return 0;
 }
+
 
 // ============================================================
 // Part E2: Vary the infection probability (beta)
@@ -736,6 +736,7 @@ inline int run_e2_experiment() {
     return 0;
 }
 
+
 // ============================================================
 // Part E3: Vary the vaccination level
 // ============================================================
@@ -757,6 +758,7 @@ inline double e3_mean(const std::vector<double>& values) {
     }
 
     double total = 0.0;
+
     for (double value : values) {
         total += value;
     }
@@ -773,6 +775,7 @@ inline double e3_standard_deviation(
     }
 
     double squared_difference_total = 0.0;
+
     for (double value : values) {
         const double difference = value - mean;
         squared_difference_total += difference * difference;
@@ -1091,6 +1094,354 @@ inline int run_e3_experiment() {
     summary_file.close();
 
     std::cout << "\nE3 experiment completed successfully.\n";
+    std::cout << "Completed simulations: "
+              << all_results.size() << '\n';
+    std::cout << "Individual results: "
+              << runs_filename << '\n';
+    std::cout << "Averages and spread: "
+              << summary_filename << '\n';
+
+    return 0;
+}
+
+
+// ============================================================
+// Part E4: Masks and lockdown experiment
+// ============================================================
+
+struct E4Setting {
+    std::string name;
+    double mask_factor;
+    double lockdown_factor;
+};
+
+struct E4RunResult {
+    std::string setting;
+    double mask_factor = 1.0;
+    double lockdown_factor = 1.0;
+    std::uint64_t seed = 0;
+    std::size_t peak_infected = 0;
+    std::uint64_t peak_day = 0;
+    std::size_t total_infected = 0;
+    std::size_t total_deaths = 0;
+    std::uint64_t days_simulated = 0;
+};
+
+// Run one simulation for a particular masks/lockdown setting and seed.
+inline E4RunResult run_e4_simulation(
+    const E4Setting& setting,
+    std::uint64_t seed
+) {
+    constexpr std::size_t GRID_SIZE = 500;
+    constexpr std::size_t INITIAL_INFECTED = 10;
+    constexpr std::size_t INFECTIOUS_DAYS = 7;
+
+    constexpr double BETA = 0.08;
+    constexpr double MORTALITY = 0.01;
+    constexpr double VACCINATION = 0.0;
+
+    constexpr double LOCKDOWN_ON = 0.02;
+    constexpr double LOCKDOWN_OFF = 0.005;
+
+    Grid initial_grid(GRID_SIZE);
+
+    Initialization::initialize(
+        initial_grid,
+        VACCINATION,
+        INITIAL_INFECTED,
+        seed
+    );
+
+    Simulation simulation(
+        std::move(initial_grid),
+        seed,
+        INFECTIOUS_DAYS,
+        MORTALITY,
+        BETA,
+        setting.mask_factor,
+        setting.lockdown_factor,
+        LOCKDOWN_ON,
+        LOCKDOWN_OFF
+    );
+
+    E4RunResult result;
+    result.setting = setting.name;
+    result.mask_factor = setting.mask_factor;
+    result.lockdown_factor = setting.lockdown_factor;
+    result.seed = seed;
+
+    const Statistics initial_stats = simulation.get_statistics();
+
+    result.peak_infected = initial_stats.infected;
+    result.peak_day = 0;
+
+    // Continue until no infected people remain.
+    while (true) {
+        ++result.days_simulated;
+
+        const double beta_eff = simulation.effective_beta();
+
+        const Statistics statistics = simulation.simulate_day(
+            result.days_simulated,
+            beta_eff
+        );
+
+        if (statistics.infected > result.peak_infected) {
+            result.peak_infected = statistics.infected;
+            result.peak_day = result.days_simulated;
+        }
+
+        // Update lockdown for the following day.
+        simulation.update_lockdown(statistics);
+
+        if (statistics.infected == 0) {
+            // Vaccinated people are excluded from total infections.
+            result.total_infected =
+                GRID_SIZE * GRID_SIZE
+                - statistics.susceptible
+                - statistics.vaccinated;
+
+            result.total_deaths = statistics.dead;
+            break;
+        }
+    }
+
+    return result;
+}
+
+// Run Part E4 with ten seeds for each masks/lockdown setting.
+inline int run_e4_experiment() {
+    constexpr std::size_t GRID_SIZE = 500;
+    constexpr std::size_t RUNS_PER_SETTING = 10;
+    constexpr std::uint64_t FIRST_SEED = 42;
+
+    // The baseline has neither masks nor an effective lockdown.
+    // The remaining settings isolate masks, lockdown, or both.
+    const std::vector<E4Setting> settings = {
+        {"baseline", 1.0, 1.0},
+
+        {"mask_0.8", 0.8, 1.0},
+        {"mask_0.6", 0.6, 1.0},
+        {"mask_0.4", 0.4, 1.0},
+
+        {"lockdown_0.7", 1.0, 0.7},
+        {"lockdown_0.5", 1.0, 0.5},
+        {"lockdown_0.3", 1.0, 0.3},
+
+        {"mask_0.6_lockdown_0.3", 0.6, 0.3}
+    };
+
+    const std::string output_directory = "results/csv";
+
+    const std::string runs_filename =
+        output_directory + "/part_e4_runs.csv";
+
+    const std::string summary_filename =
+        output_directory + "/part_e4_summary.csv";
+
+    std::filesystem::create_directories(output_directory);
+
+    const std::size_t total_runs =
+        settings.size() * RUNS_PER_SETTING;
+
+    std::cout << "\nPart E4: Masks and Lockdown Experiment\n";
+    std::cout << "--------------------------------------\n";
+    std::cout << "Grid size: " << GRID_SIZE
+              << " x " << GRID_SIZE << '\n';
+    std::cout << "Beta: 0.08\n";
+    std::cout << "Mask factors: 1.0, 0.8, 0.6, 0.4\n";
+    std::cout << "Lockdown factors: 1.0, 0.7, 0.5, 0.3\n";
+    std::cout << "Runs per setting: " << RUNS_PER_SETTING << '\n';
+    std::cout << "Total simulations: " << total_runs << '\n';
+    std::cout << "Seeds: " << FIRST_SEED << " to "
+              << FIRST_SEED + RUNS_PER_SETTING - 1 << "\n\n";
+
+    std::vector<E4RunResult> all_results;
+    all_results.reserve(total_runs);
+
+    std::size_t completed_runs = 0;
+
+    for (const E4Setting& setting : settings) {
+        std::cout << "\nTesting setting: " << setting.name
+                  << " (mask=" << setting.mask_factor
+                  << ", lockdown=" << setting.lockdown_factor
+                  << ")\n";
+
+        for (std::size_t run_number = 0;
+             run_number < RUNS_PER_SETTING;
+             ++run_number) {
+
+            const std::uint64_t seed = FIRST_SEED + run_number;
+
+            std::cout << "  Simulation "
+                      << run_number + 1 << "/"
+                      << RUNS_PER_SETTING
+                      << " (seed " << seed << ")...\n";
+
+            E4RunResult result =
+                run_e4_simulation(setting, seed);
+
+            std::cout << "    Days: " << result.days_simulated
+                      << " | Peak infected: "
+                      << result.peak_infected
+                      << " on day " << result.peak_day
+                      << " | Total infected: "
+                      << result.total_infected
+                      << " | Deaths: "
+                      << result.total_deaths
+                      << '\n';
+
+            all_results.push_back(std::move(result));
+
+            ++completed_runs;
+
+            std::cout << "  Overall progress: "
+                      << completed_runs << "/"
+                      << total_runs << '\n';
+        }
+    }
+
+    // Write individual simulation results.
+    std::ofstream runs_file(runs_filename);
+
+    if (!runs_file.is_open()) {
+        throw std::runtime_error(
+            "Could not open E4 runs CSV file"
+        );
+    }
+
+    runs_file
+        << "setting,mask_factor,lockdown_factor,seed,"
+        << "peak_infected,peak_day,total_infected,"
+        << "total_deaths,days_simulated\n";
+
+    runs_file << std::setprecision(10);
+
+    for (const E4RunResult& result : all_results) {
+        runs_file
+            << result.setting << ','
+            << result.mask_factor << ','
+            << result.lockdown_factor << ','
+            << result.seed << ','
+            << result.peak_infected << ','
+            << result.peak_day << ','
+            << result.total_infected << ','
+            << result.total_deaths << ','
+            << result.days_simulated
+            << '\n';
+    }
+
+    if (!runs_file) {
+        throw std::runtime_error(
+            "Failed while writing E4 runs CSV"
+        );
+    }
+
+    runs_file.close();
+
+    // Write means and population standard deviations for each setting.
+    std::ofstream summary_file(summary_filename);
+
+    if (!summary_file.is_open()) {
+        throw std::runtime_error(
+            "Could not open E4 summary CSV file"
+        );
+    }
+
+    summary_file
+        << "setting,mask_factor,lockdown_factor,"
+        << "mean_peak_infected,sd_peak_infected,"
+        << "mean_peak_day,sd_peak_day,"
+        << "mean_total_infected,sd_total_infected,"
+        << "mean_total_deaths,sd_total_deaths,"
+        << "mean_days,sd_days\n";
+
+    summary_file << std::setprecision(10);
+
+    for (const E4Setting& setting : settings) {
+        std::vector<double> peak_infected_values;
+        std::vector<double> peak_day_values;
+        std::vector<double> total_infected_values;
+        std::vector<double> total_deaths_values;
+        std::vector<double> days_values;
+
+        for (const E4RunResult& result : all_results) {
+            if (result.setting != setting.name) {
+                continue;
+            }
+
+            peak_infected_values.push_back(
+                static_cast<double>(result.peak_infected)
+            );
+
+            peak_day_values.push_back(
+                static_cast<double>(result.peak_day)
+            );
+
+            total_infected_values.push_back(
+                static_cast<double>(result.total_infected)
+            );
+
+            total_deaths_values.push_back(
+                static_cast<double>(result.total_deaths)
+            );
+
+            days_values.push_back(
+                static_cast<double>(result.days_simulated)
+            );
+        }
+
+        const double mean_peak =
+            e3_mean(peak_infected_values);
+
+        const double mean_peak_day =
+            e3_mean(peak_day_values);
+
+        const double mean_total =
+            e3_mean(total_infected_values);
+
+        const double mean_deaths =
+            e3_mean(total_deaths_values);
+
+        const double mean_days =
+            e3_mean(days_values);
+
+        summary_file
+            << setting.name << ','
+            << setting.mask_factor << ','
+            << setting.lockdown_factor << ','
+            << mean_peak << ','
+            << e3_standard_deviation(
+                peak_infected_values, mean_peak
+            ) << ','
+            << mean_peak_day << ','
+            << e3_standard_deviation(
+                peak_day_values, mean_peak_day
+            ) << ','
+            << mean_total << ','
+            << e3_standard_deviation(
+                total_infected_values, mean_total
+            ) << ','
+            << mean_deaths << ','
+            << e3_standard_deviation(
+                total_deaths_values, mean_deaths
+            ) << ','
+            << mean_days << ','
+            << e3_standard_deviation(
+                days_values, mean_days
+            )
+            << '\n';
+    }
+
+    if (!summary_file) {
+        throw std::runtime_error(
+            "Failed while writing E4 summary CSV"
+        );
+    }
+
+    summary_file.close();
+
+    std::cout << "\nE4 experiment completed successfully.\n";
     std::cout << "Completed simulations: "
               << all_results.size() << '\n';
     std::cout << "Individual results: "

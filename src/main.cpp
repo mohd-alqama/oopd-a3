@@ -73,6 +73,11 @@ int main(int argc, char* argv[]) {
             return run_e3_experiment();
         }
 
+        // Part E4: Run the masks and lockdown experiment.
+        if (config.e4_experiment) {
+            return run_e4_experiment();
+        }
+
         // Step 2: Create and initialize the grid.
         Grid initial_grid(config.size);
 

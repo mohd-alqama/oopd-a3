@@ -1484,3 +1484,105 @@ The following graphs show the effect of vaccination:
 - `results/csv/part_e3_runs.csv` — individual results for all 100 simulations.
 - `results/csv/part_e3_summary.csv` — averages and population standard deviations.
 - `scripts/plot_e3.py` — script used to generate the graphs.
+
+
+## 18. Part E4 — Masks and Lockdown
+
+### Objective
+
+This experiment investigates how masks and lockdown measures affect the height and timing of the infection peak, the total number of infections, and the number of deaths.
+
+### Experimental setup
+
+- Grid size: 500 × 500 (250,000 people)
+- Runs per setting: 10
+- Random seeds: 42–51
+- Transmission probability (beta): 0.08
+- Initially infected people: 10
+- Infectious period: 7 days
+- Mortality probability: 0.01
+- Vaccination level: 0%
+- Lockdown activation threshold: 0.02
+- Lockdown deactivation threshold: 0.005
+
+Eight intervention settings were tested:
+
+| Setting | Mask factor | Lockdown factor |
+|---|---:|---:|
+| Baseline (no intervention) | 1.0 | 1.0 |
+| Mask 0.8 | 0.8 | 1.0 |
+| Mask 0.6 | 0.6 | 1.0 |
+| Mask 0.4 | 0.4 | 1.0 |
+| Lockdown 0.7 | 1.0 | 0.7 |
+| Lockdown 0.5 | 1.0 | 0.5 |
+| Lockdown 0.3 | 1.0 | 0.3 |
+| Mask 0.6 + Lockdown 0.3 | 0.6 | 0.3 |
+
+This gives a total of 80 independent simulations. Each simulation continues until no infected people remain.
+
+### Measurements
+
+For every run, the program records:
+- Peak number of simultaneously infected people.
+- Day on which the infection peak occurs.
+- Total number of people infected.
+- Total deaths.
+- Number of days until the outbreak ends.
+
+The summary CSV reports the mean and population standard deviation for each measurement across the ten seeds.
+
+### Results
+
+| Setting | Mean peak infected | Mean peak day | Mean total infected | Mean deaths | Mean days |
+|---|---:|---:|---:|---:|---:|
+| Baseline | 6168.9 | 164.8 | 247153.9 | 2415.3 | 639.1 |
+| Mask 0.8 | 4999.1 | 217.4 | 241425.1 | 2395.2 | 773.1 |
+| Mask 0.6 | 2995.1 | 349.8 | 217588.6 | 2160.3 | 1256.5 |
+| Mask 0.4 | 48.6 | 22.5 | 391.2 | 4.1 | 144.6 |
+| Lockdown 0.7 | 5009.2 | 117.3 | 238853.6 | 2352.4 | 736.9 |
+| Lockdown 0.5 | 5096.8 | 227.4 | 229565.5 | 2270.0 | 817.3 |
+| Lockdown 0.3 | 5193.8 | 227.6 | 236809.5 | 2318.4 | 734.8 |
+| Mask 0.6 + Lockdown 0.3 | 2995.1 | 349.8 | 217588.6 | 2160.3 | 1256.5 |
+
+### Interpretation
+
+The mask experiments show a strong reduction in the infection peak as the mask factor decreases. The baseline mean peak is 6168.9 infected people, compared with 4999.1 for mask factor 0.8 and 2995.1 for mask factor 0.6.
+
+At mask factor 0.4, the outbreak is strongly suppressed: the mean peak falls to 48.6 people and mean total infections fall to 391.2. The peak also occurs much earlier, on average at day 22.5.
+
+The lockdown-only experiments produce smaller changes in peak height than the mask experiments. Their effects on peak timing and total infections also vary across the tested settings and random seeds. For example, lockdown factor 0.7 has a mean peak day of 117.3, while factors 0.5 and 0.3 have mean peak days of 227.4 and 227.6.
+
+The combined mask 0.6 and lockdown 0.3 setting produces exactly the same results as mask 0.6 alone. The reason is that the infected fraction in the mask 0.6 runs never reached the lockdown activation threshold of 2%. Therefore, lockdown was never activated in those runs.
+
+Overall, these experiments show that reducing the transmission probability through masks can substantially suppress outbreaks. The measured effect of lockdown depends on when its activation threshold is reached and on the progression of each individual simulation.
+
+### Graphs
+
+The following graphs show the intervention effects. Error bars represent plus or minus one population standard deviation across the ten seeds.
+
+- `results/graphs/part_e4_peak_infected.png` — mean peak infections.
+- `results/graphs/part_e4_peak_day.png` — mean day of peak infection.
+- `results/graphs/part_e4_total_infected.png` — mean total infections.
+
+### Reproducibility
+
+Run the E4 experiment:
+
+```bash
+./build/pandemic --e4
+```
+
+Generate the graphs:
+
+```bash
+python3 scripts/plot_e4.py
+```
+
+### Output files
+
+- `results/csv/part_e4_runs.csv` — individual results for all 80 simulations.
+- `results/csv/part_e4_summary.csv` — means and population standard deviations for all eight settings.
+- `results/graphs/part_e4_peak_infected.png` — peak infection graph.
+- `results/graphs/part_e4_peak_day.png` — peak timing graph.
+- `results/graphs/part_e4_total_infected.png` — total infections graph.
+- `scripts/plot_e4.py` — Python script used to generate the graphs.
